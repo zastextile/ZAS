@@ -28,7 +28,7 @@ ok(str_contains($zc, "\$g['mds'][(int)\$r['item']] = \$d;") && str_contains($pe,
 ok(str_contains($pe, "'+' + qn(ex) + ' extra</div>'") || str_contains($pe, "+' + qn(ex) + ' extra</div>'"), '  and a line booked past its need says "+N extra"');
 
 echo "3. Move pieces to another line — found by itself, fixed with one click\n";
-ok(str_contains($zc, 'function ze_move_suggestions(') && str_contains($am, 'data-fix='), 'Correct entries lists every "extra on one line, short on its sister line"');
+ok(str_contains($zc, 'function ze_move_suggestions(') && str_contains($am, 'data-fixg='), 'Correct entries lists every "extra on one line, short on its sister line"');
 ok(str_contains($zc, "if (\$fromItem === \$toItem)") && str_contains($zc, "Pieces can only move between lines of the same order.") && str_contains($zc, "Pieces can only move between lines of the same product."), 'only between lines of the same order and product');
 ok(str_contains($zc, "Give the reason for the move"), 'a reason is required');
 ok(preg_match("/SET status='cancelled'.*cancel_reason=\?/s", $zc) && !preg_match('/DELETE FROM zp_entries WHERE id/i', substr($zc, strpos($zc, 'function ze_move_between_lines('))), 'nothing is deleted: the moved lines are cancelled with the reason');

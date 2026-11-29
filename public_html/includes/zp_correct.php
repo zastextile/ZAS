@@ -448,85 +448,106 @@ function ze_move_options(): array {
 }
 
 function ze_move_between_lines(int $fromItem, int $toItem, int $opId, float $qty, string $why, int $userId): array {
-    $why = trim($why); $qty = round($qty, 2);
+    return ze_move_lines($fromItem, $toItem, [[$opId, $qty]], $why, $userId);
+}
+
+/* SEVERAL OPERATIONS IN ONE MOVE (owner, 29 Nov 2026: PI-977 had 1,312
+   cutting AND 1,242 Singer on the wrong line). One at a time could never
+   work: moving the cutting alone leaves EXTRA DEEP with more Singer than
+   cutting; moving the Singer alone leaves REGULAR with more Singer than
+   cutting. So every operation of the move is taken off first, then booked
+   on the other line in stage order — cutting before stitching before
+   packing — and the flow of both lines is checked only at the end.
+   $moves = [[op id, qty], …]. All or nothing. */
+function ze_move_lines(int $fromItem, int $toItem, array $moves, string $why, int $userId): array {
+    $why = trim($why);
     $qn = fn($v) => rtrim(rtrim(number_format($v, 2), '0'), '.');
     if ($why === '') return ['ok' => false, 'error' => 'Give the reason for the move — it is kept against every moved line.'];
-    if ($qty <= 0)   return ['ok' => false, 'error' => 'Type how many pieces to move.'];
     if ($fromItem === $toItem) return ['ok' => false, 'error' => 'Choose two different lines.'];
+    $mv = [];
+    foreach ($moves as $m) { $op = (int)($m[0] ?? 0); $q = round((float)($m[1] ?? 0), 2); if ($op > 0 && $q > 0) $mv[$op] = round(($mv[$op] ?? 0) + $q, 2); }
+    if (!$mv) return ['ok' => false, 'error' => 'Type how many pieces to move.'];
     $L = [];
     foreach (zp_open_lines() as $l) $L[(int)$l['item_id']] = $l;
     if (!isset($L[$fromItem], $L[$toItem])) return ['ok' => false, 'error' => 'Both lines must be on an order that is switched on for production.'];
     $from = $L[$fromItem]; $to = $L[$toItem];
     if ((int)$from['proforma_id'] !== (int)$to['proforma_id']) return ['ok' => false, 'error' => 'Pieces can only move between lines of the same order.'];
     if ((int)$from['product_id'] !== (int)$to['product_id'])   return ['ok' => false, 'error' => 'Pieces can only move between lines of the same product.'];
-    $st = db()->prepare("SELECT * FROM zp_entries WHERE proforma_item_id=? AND op_id=? AND COALESCE(op_kind,'part')='part' AND status='active' ORDER BY entry_date DESC, id DESC");
-    $st->execute([$fromItem, $opId]);
-    $rows = $st->fetchAll();
-    if (!$rows) return ['ok' => false, 'error' => 'Nothing is booked on that operation of that line.'];
-    $have = array_sum(array_map(fn($r) => (float)$r['qty'], $rows));
-    if ($qty > $have + 0.0001) return ['ok' => false, 'error' => 'Only ' . $qn($have) . ' are booked there — that is the most that can move.'];
-    $part = (int)$rows[0]['part_id']; $stage = (string)$rows[0]['stage'];
     $pf = (int)$from['proforma_id'];
-    if (!in_array($opId, array_map(fn($o) => (int)$o['id'], zp_line_ops($toItem, $part, $pf)), true))
-        return ['ok' => false, 'error' => 'That operation is not on the other line (it was skipped or removed there).'];
-    $prog0 = zp_progress_map();
-    if (!zp_is_cutting($stage)) {
-        $room = zp_remaining($to, $part, $opId, $stage, $prog0);
-        if ($qty > $room + 0.0001) return ['ok' => false, 'error' => 'Only ' . $qn($room) . ' more can go on the other line at ' . $stage . ' (it cannot pass what is ready for it). Nothing was changed.'];
-    }
     $dsc = [];
     try { $q = db()->prepare('SELECT id, description FROM proforma_items WHERE id IN (?,?)'); $q->execute([$fromItem, $toItem]); $dsc = $q->fetchAll(PDO::FETCH_KEY_PAIR); } catch (Throwable $e) {}
     /* "Fitted Sheet · MIX · REGULAR" — the description tells two same-size lines apart */
     $lbl = fn($l) => trim(implode(' · ', array_filter([(string)$l['product_name'], trim((string)($l['size'] ?? '')), trim((string)($dsc[(int)$l['item_id']] ?? ''))])));
-    $reason = mb_substr('Moved ' . $qn($qty) . ' to ' . $lbl($to) . ' — ' . $why, 0, 250);
-    $tag = 'move ' . bin2hex(random_bytes(4)) . ' ' . $fromItem . '>' . $toItem;
-    /* which rows move: newest first; a row only partly moved keeps its rest
-       on its own line. Each is re-booked THROUGH zp_book(), like Edit, day by
-       day, then given back the rate that was paid. */
-    $take = []; $rem = $qty;
-    foreach ($rows as $r) {
-        if ($rem <= 0.0001) break;
-        $q = (float)$r['qty']; $t = min($q, $rem);
-        $take[] = [$r, round($t, 2), round($q - $t, 2)];
-        $rem = round($rem - $t, 2);
+    $prog0 = zp_progress_map();
+    $plan = []; $parts = [];
+    foreach ($mv as $opId => $qty) {
+        $st = db()->prepare("SELECT * FROM zp_entries WHERE proforma_item_id=? AND op_id=? AND COALESCE(op_kind,'part')='part' AND status='active' ORDER BY entry_date DESC, id DESC");
+        $st->execute([$fromItem, $opId]);
+        $rows = $st->fetchAll();
+        if (!$rows) return ['ok' => false, 'error' => 'Nothing is booked on one of those operations of that line. Nothing was changed.'];
+        $have = array_sum(array_map(fn($r) => (float)$r['qty'], $rows));
+        $part = (int)$rows[0]['part_id']; $stage = (string)$rows[0]['stage'];
+        if ($qty > $have + 0.0001) return ['ok' => false, 'error' => 'Only ' . $qn($have) . ' ' . $stage . ' pieces are booked there — that is the most that can move. Nothing was changed.'];
+        if (!in_array($opId, array_map(fn($o) => (int)$o['id'], zp_line_ops($toItem, $part, $pf)), true))
+            return ['ok' => false, 'error' => 'One of those operations is not on the other line (it was skipped or removed there). Nothing was changed.'];
+        $take = []; $rem = $qty;
+        foreach ($rows as $r) {
+            if ($rem <= 0.0001) break;
+            $q = (float)$r['qty']; $t = min($q, $rem);
+            $take[] = [$r, round($t, 2), round($q - $t, 2)];
+            $rem = round($rem - $t, 2);
+        }
+        $plan[] = ['op' => $opId, 'qty' => $qty, 'stage' => $stage, 'pos' => zp_stage_pos($stage) ?? 99, 'take' => $take];
+        $parts[$part] = $part;
     }
-    $ids = array_map(fn($x) => (int)$x[0]['id'], $take);
+    usort($plan, fn($a, $b) => $a['pos'] <=> $b['pos']);     // cutting first, then stitching, then packing
+    $what = implode(' + ', array_map(fn($p) => $qn($p['qty']) . ' ' . $p['stage'], $plan));
+    $reason = mb_substr('Moved ' . $what . ' to ' . $lbl($to) . ' — ' . $why, 0, 250);
+    $tag = 'move ' . bin2hex(random_bytes(4)) . ' ' . $fromItem . '>' . $toItem;
+    $ids = [];
+    foreach ($plan as $p) foreach ($p['take'] as [$r]) $ids[] = (int)$r['id'];
+    /* everything that moves comes off first … */
     db()->prepare("UPDATE zp_entries SET status='cancelled', cancelled_by=?, cancelled_at=NOW(), cancel_reason=? WHERE status='active' AND id IN ("
         . implode(',', array_fill(0, count($ids), '?')) . ')')->execute(array_merge([$userId ?: null, $reason], $ids));
     $undo = function () use ($ids, $tag) {
         db()->prepare("DELETE FROM zp_entries WHERE note=? AND status='active'")->execute([$tag]);   // made by this request a moment ago, seen by nobody
         ze_restore($ids);
     };
-    $byDay = [];
-    foreach ($take as [$r, $t, $rest]) {
-        $byDay[$r['entry_date']][] = ['item_id' => $toItem, 'op_id' => $opId, 'op_kind' => 'part', 'worker_id' => (int)$r['worker_id'], 'qty' => $t, 'note' => $tag, '_rate' => (float)$r['rate_applied']];
-        if ($rest > 0.0001) $byDay[$r['entry_date']][] = ['item_id' => $fromItem, 'op_id' => $opId, 'op_kind' => 'part', 'worker_id' => (int)$r['worker_id'], 'qty' => $rest, 'note' => $tag, '_rate' => (float)$r['rate_applied']];
+    /* … then goes on, stage by stage, day by day, THROUGH zp_book() like every booking */
+    $keep = [];
+    foreach ($plan as $p) {
+        $byDay = [];
+        foreach ($p['take'] as [$r, $t, $rest]) {
+            $byDay[$r['entry_date']][] = ['item_id' => $toItem, 'op_id' => $p['op'], 'op_kind' => 'part', 'worker_id' => (int)$r['worker_id'], 'qty' => $t, 'note' => $tag];
+            if ($rest > 0.0001) $byDay[$r['entry_date']][] = ['item_id' => $fromItem, 'op_id' => $p['op'], 'op_kind' => 'part', 'worker_id' => (int)$r['worker_id'], 'qty' => $rest, 'note' => $tag];
+            $keep[$p['op'] . '|' . $r['entry_date'] . '|' . (int)$r['worker_id']] = [(float)$r['rate_applied'], (int)($r['created_by'] ?? 0)];
+        }
+        foreach ($byDay as $day => $list) {
+            $b = zp_book($day, $list, $userId);
+            if (!$b['ok']) { $undo(); return ['ok' => false, 'error' => implode(' ', $b['errors']) . ' Nothing was changed.']; }
+        }
     }
-    foreach ($byDay as $day => $list) {
-        $b = zp_book($day, array_map(function ($x) { unset($x['_rate']); return $x; }, $list), $userId);
-        if (!$b['ok']) { $undo(); return ['ok' => false, 'error' => implode(' ', $b['errors']) . ' Nothing was changed.']; }
-    }
-    /* the moved pieces keep the rate that was paid (a line's own rate must
-       not re-price work already done), and the login that first typed them */
-    $first = $take[0][0];
-    $st = db()->prepare("SELECT id, entry_date, worker_id, proforma_item_id FROM zp_entries WHERE note=? AND status='active' ORDER BY id");
+    /* the moved pieces keep the rate that was paid and the login that first typed them */
+    $st = db()->prepare("SELECT id, op_id, entry_date, worker_id FROM zp_entries WHERE note=? AND status='active' ORDER BY id");
     $st->execute([$tag]);
-    $rateOf = []; foreach ($take as [$r]) $rateOf[$r['entry_date'] . '|' . (int)$r['worker_id']] = [(float)$r['rate_applied'], (int)($r['created_by'] ?? 0)];
     $up = db()->prepare('UPDATE zp_entries SET rate_applied=?, amount=ROUND(qty*?, 2), created_by=COALESCE(?, created_by) WHERE id=?');
     foreach ($st->fetchAll() as $n) {
-        [$rt, $cb] = $rateOf[$n['entry_date'] . '|' . (int)$n['worker_id']] ?? [(float)$first['rate_applied'], 0];
+        $k = (int)$n['op_id'] . '|' . $n['entry_date'] . '|' . (int)$n['worker_id'];
+        if (!isset($keep[$k])) continue;
+        [$rt, $cb] = $keep[$k];
         $up->execute([$rt, $rt, $cb ?: null, (int)$n['id']]);
     }
-    $n = count($take);
+    /* only now the flow of both lines: no stage ahead of the one before it */
     $prog = zp_progress_map();
-    foreach ([$fromItem, $toItem] as $it) {
+    foreach ([$fromItem, $toItem] as $it) foreach ($parts as $part) {
         $p = zp_flow_problem($it, $part, $prog);
         if ($p !== '' && zp_flow_problem($it, $part, $prog0) === '') {
             $undo();
-            return ['ok' => false, 'error' => 'On ' . $lbl($L[$it]) . ': ' . $p . ' Move the later stage first, or move fewer. Nothing was changed.'];
+            return ['ok' => false, 'error' => 'On ' . $lbl($L[$it]) . ': ' . $p . ' Move the later stage too (Fix all), or move fewer. Nothing was changed.'];
         }
     }
-    return ['ok' => true, 'msg' => 'Moved ' . $qn($qty) . ' ' . $stage . ' pieces from ' . $lbl($from) . ' to ' . $lbl($to) . ' (' . $n . ' line' . ($n === 1 ? '' : 's') . '). Same workers, dates and wages; the old lines stay on the list, marked "Moved".'];
+    $n = count($ids);
+    return ['ok' => true, 'msg' => 'Moved ' . $what . ' pieces from ' . $lbl($from) . ' to ' . $lbl($to) . ' (' . $n . ' line' . ($n === 1 ? '' : 's') . '). Same workers, dates and wages; the old lines stay on the list, marked "Moved".'];
 }
 
 /* FOUND BY ITSELF (owner, 29 Nov 2026: "fix auto, avoid any confusion"):

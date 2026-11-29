@@ -58,8 +58,11 @@ $canRate = $showMoney && is_admin();      // the wage rate itself is corrected b
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'move_line') {
     verify_csrf();
     header('Content-Type: application/json; charset=utf-8');
-    $r = ze_move_between_lines((int)($_POST['from'] ?? 0), (int)($_POST['to'] ?? 0), (int)($_POST['op'] ?? 0),
-                               (float)str_replace(',', '', (string)($_POST['qty'] ?? 0)), (string)($_POST['reason'] ?? ''), $userId);
+    /* one operation, or several moved together (cutting and the stitching on it) */
+    $mvs = json_decode((string)($_POST['moves'] ?? ''), true);
+    if (!is_array($mvs) || !$mvs) $mvs = [[(int)($_POST['op'] ?? 0), (string)($_POST['qty'] ?? 0)]];
+    $mvs = array_slice(array_map(fn($m) => [(int)($m[0] ?? 0), (float)str_replace(',', '', (string)($m[1] ?? 0))], array_values($mvs)), 0, 20);
+    $r = ze_move_lines((int)($_POST['from'] ?? 0), (int)($_POST['to'] ?? 0), $mvs, (string)($_POST['reason'] ?? ''), $userId);
     if ($r['ok']) $_SESSION['zp_msg'] = $r['msg'];
     echo json_encode($r);
     exit;
@@ -278,6 +281,12 @@ page_header('Correct Entries');
 .mvdlg .mvg .zf-in,.zskin .mvdlg .mvg .zf-in{width:100% !important;max-width:none !important;height:32px}
 .mvdlg .mvprev{margin:12px 0 0;padding:9px 11px;border-radius:6px;background:#f2f6fb;font-size:12.5px;color:#1d2d3e;line-height:1.6}
 .mvdlg .mvprev .bad{color:#b00;font-weight:600}
+.mvdlg .mvfix table{width:100%;border-collapse:collapse;font-size:12.5px;margin:0 0 10px}
+.mvdlg .mvfix th{text-align:left;font-size:11px;color:#5a6b82;padding:5px 6px;border-bottom:1px solid #e3e8ef}
+.mvdlg .mvfix td{padding:6px;border-bottom:1px solid #f0f3f6;vertical-align:middle}
+.mvdlg .mvfix input{width:110px;height:30px;border:1px solid #cfd8e3;border-radius:5px;padding:0 6px;text-align:right;font:inherit}
+.mvdlg .mvfix .why{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#5a6b82;font-weight:600}
+.mvdlg .mvfix .why input{width:100%;text-align:left}
 .mvdlg .mvact{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
 @media(max-width:640px){.mvdlg .mvg{grid-template-columns:1fr}}
 </style>
@@ -302,11 +311,16 @@ page_header('Correct Entries');
   <?php if ($MOVES): ?>
   <div class="mvbox">
     <div class="mvh"><b>⚠ Pieces booked on the wrong line?</b> One line of an order has more than it needs while another line of the same product is still short — usually the same pieces typed on the wrong line. <b>Fix</b> moves them; same workers, dates and wages.</div>
-    <?php foreach ($MOVES as $i => $m): ?>
-      <div class="mvr"><span class="mvt"><b><?= e($m['pi']) ?></b> · <?= e($m['part']) ?> → <?= e($m['opname']) ?> <span class="mvst"><?= e($m['stage']) ?></span><br>
-        <span class="mvl"><b><?= e($m['fromLbl']) ?></b> has <?= number_format($m['fromBooked']) ?> of <?= number_format($m['fromNeed']) ?> (<b style="color:#7c48c4">+<?= number_format($m['fromBooked'] - $m['fromNeed']) ?> extra</b>)
-        · <b><?= e($m['toLbl']) ?></b> has <?= number_format($m['toBooked']) ?> of <?= number_format($m['toNeed']) ?> (<b style="color:#b45309"><?= number_format($m['toNeed'] - $m['toBooked']) ?> short</b>)</span></span>
-        <button type="button" class="zf-btn ok sm" data-fix="<?= (int)$i ?>">Fix: move <?= number_format($m['qty']) ?> to <?= e($m['toLbl']) ?></button></div>
+    <?php /* one row per PAIR of lines: their cutting and the stitching on it move together */
+      $MVG = []; foreach ($MOVES as $i => $m) $MVG[$m['from'] . '>' . $m['to']][] = $i; ?>
+    <?php foreach ($MVG as $pair => $idx): $m0 = $MOVES[$idx[0]]; ?>
+      <div class="mvr"><span class="mvt"><b><?= e($m0['pi']) ?></b> · <?= e($m0['product']) ?> · from <b><?= e($m0['fromLbl']) ?></b> to <b><?= e($m0['toLbl']) ?></b>
+        <?php foreach ($idx as $i): $m = $MOVES[$i]; ?>
+          <br><span class="mvl"><?= e($m['part']) ?> → <?= e($m['opname']) ?> <span class="mvst"><?= e($m['stage']) ?></span> ·
+          <?= e($m['fromLbl']) ?> has <?= number_format($m['fromBooked']) ?> of <?= number_format($m['fromNeed']) ?> (<b style="color:#7c48c4">+<?= number_format($m['fromBooked'] - $m['fromNeed']) ?> extra</b>) ·
+          <?= e($m['toLbl']) ?> has <?= number_format($m['toBooked']) ?> of <?= number_format($m['toNeed']) ?> (<b style="color:#b45309"><?= number_format($m['toNeed'] - $m['toBooked']) ?> short</b>) → move <b><?= number_format($m['qty']) ?></b></span>
+        <?php endforeach; ?></span>
+        <button type="button" class="zf-btn ok sm" data-fixg="<?= e(implode(',', $idx)) ?>"><?= count($idx) > 1 ? 'Fix all ' . count($idx) . ' together' : 'Fix: move ' . number_format($m0['qty']) ?> → <?= e($m0['toLbl']) ?></button></div>
     <?php endforeach; ?>
   </div>
   <?php endif; ?>
@@ -692,7 +706,8 @@ page_header('Correct Entries');
 <div class="mvdlg zf" id="mvDlg" hidden role="dialog" aria-modal="true" aria-labelledby="mvTitle">
   <h3 id="mvTitle">Move pieces to another line</h3>
   <p class="mvsub">For pieces typed on the wrong line of the same order and product. Nothing is deleted: the old lines stay on the list, marked "Moved", with your reason; the same workers, dates and wages go on the other line.</p>
-  <div class="mvg">
+  <div class="mvfix" id="mvFix" hidden></div>
+  <div class="mvg" id="mvMan">
     <label>Order · product<select class="zf-in" id="mvG"></select></label>
     <label>Move from line<select class="zf-in" id="mvF"></select></label>
     <label>Operation<select class="zf-in" id="mvO"></select></label>
@@ -751,7 +766,23 @@ page_header('Correct Entries');
     if (a && b) { var ex = a.booked - a.need, sh = b.need - b.booked; $('mvQ').value = ex > 0 && sh > 0 ? Math.min(ex, sh) : ''; }
     preview();
   }
+  var FIX = null;   // a group of suggestions moved together
+  function openFix(list) {
+    FIX = list; $('mvMan').hidden = true; $('mvFix').hidden = false;
+    var a = list[0];
+    $('mvFix').innerHTML = '<p style="margin:0 0 8px;font-size:12.5px"><b>' + esc(a.pi + ' · ' + a.product) + '</b>: from <b>' + esc(a.fromLbl) + '</b> to <b>' + esc(a.toLbl) + '</b>'
+      + (list.length > 1 ? ' — these move <b>together</b>, cutting first, so no stage is ever ahead of the one before it.' : '') + '</p>'
+      + '<table><tr><th>Operation</th><th>' + esc(a.fromLbl) + '</th><th>' + esc(a.toLbl) + '</th><th>Move</th></tr>'
+      + list.map(function (m, i) { return '<tr><td>' + esc(m.part + ' → ' + m.opname) + ' <small style="color:#9a5710">' + esc(m.stage) + '</small></td>'
+          + '<td>' + nf(m.fromBooked) + ' of ' + nf(m.fromNeed) + '<br><small style="color:#7c48c4">+' + nf(m.fromBooked - m.fromNeed) + ' extra</small></td>'
+          + '<td>' + nf(m.toBooked) + ' of ' + nf(m.toNeed) + '<br><small style="color:#b45309">' + nf(m.toNeed - m.toBooked) + ' short</small></td>'
+          + '<td><input data-mq="' + i + '" inputmode="decimal" value="' + m.qty + '"></td></tr>'; }).join('') + '</table>'
+      + '<label class="why">Reason (required)<input id="mvW2" maxlength="150" value="Booked on the wrong line (same sheet, same size)"></label>';
+    $('mvP').innerHTML = list.map(function (m) { return esc(m.part + ' → ' + m.opname) + ': ' + esc(m.fromLbl) + ' <b>' + nf(m.fromBooked - m.qty) + '</b> of ' + nf(m.fromNeed) + ' · ' + esc(m.toLbl) + ' <b>' + nf(m.toBooked + m.qty) + '</b> of ' + nf(m.toNeed); }).join('<br>');
+    dlg.hidden = false; ov.hidden = false;
+  }
   function open(s) {
+    FIX = null; $('mvMan').hidden = false; $('mvFix').hidden = true;
     fillG();
     if (s) { G.forEach(function (g, i) { g.lines.forEach(function (l) { if (l.item === s.from) $('mvG').value = i; }); }); }
     fillLines();
@@ -765,14 +796,21 @@ page_header('Correct Entries');
   $('mvX').onclick = close; ov.onclick = close;
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !dlg.hidden) close(); });
   if ($('mvOpen')) $('mvOpen').onclick = function () { open(null); };
-  document.addEventListener('click', function (e) { var b = e.target.closest('[data-fix]'); if (b) open(S[+b.getAttribute('data-fix')]); });
+  document.addEventListener('click', function (e) { var b = e.target.closest('[data-fixg]'); if (b) openFix(b.getAttribute('data-fixg').split(',').map(function (i) { return S[+i]; })); });
   var busy = false;
   $('mvGo').onclick = function () {
     if (busy) return;
-    var q = parseFloat(String($('mvQ').value).replace(/,/g, '')) || 0, why = $('mvW').value.trim();
-    if (q <= 0) { $('mvQ').focus(); return; } if (!why) { $('mvW').focus(); return; }
-    var fd = new FormData(); fd.append('_csrf', CSRF); fd.append('action', 'move_line'); fd.append('from', $('mvF').value); fd.append('to', $('mvT').value);
-    fd.append('op', $('mvO').value); fd.append('qty', q); fd.append('reason', why);
+    var fd = new FormData(); fd.append('_csrf', CSRF); fd.append('action', 'move_line');
+    if (FIX) {
+      var why2 = $('mvW2').value.trim(); if (!why2) { $('mvW2').focus(); return; }
+      var mv = FIX.map(function (m, i) { return [m.op, parseFloat(String(document.querySelector('[data-mq="' + i + '"]').value).replace(/,/g, '')) || 0]; }).filter(function (x) { return x[1] > 0; });
+      if (!mv.length) return;
+      fd.append('from', FIX[0].from); fd.append('to', FIX[0].to); fd.append('moves', JSON.stringify(mv)); fd.append('reason', why2);
+    } else {
+      var q = parseFloat(String($('mvQ').value).replace(/,/g, '')) || 0, why = $('mvW').value.trim();
+      if (q <= 0) { $('mvQ').focus(); return; } if (!why) { $('mvW').focus(); return; }
+      fd.append('from', $('mvF').value); fd.append('to', $('mvT').value); fd.append('op', $('mvO').value); fd.append('qty', q); fd.append('reason', why);
+    }
     busy = true; $('mvGo').disabled = true; $('mvGo').textContent = 'Moving…';
     fetch(location.pathname + location.search, { method: 'POST', body: fd, credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
       busy = false; $('mvGo').disabled = false; $('mvGo').textContent = 'Move';
