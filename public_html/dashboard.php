@@ -978,117 +978,230 @@ html body .dash-kpis > .dash-card.kc:hover{transform:translateY(-2px) !important
 </div>
 <?php endif; ?>
 
-<!-- KPI CARDS -->
-<script>document.addEventListener('click',function(e){document.querySelectorAll('.dash-kpis details.kw[open]').forEach(function(d){if(!d.contains(e.target))d.open=false;});});</script>
-<div class="dash-kpis">
-  <div class="dash-card kc" style="--kc:#0a6ed1;--kcs:#e8f1fc;<?= $cardCss ?>;animation:zrise .5s ease both">
-    <div class="kh"><span>Total Sales</span><i class="ki"><svg viewBox="0 0 24 24"><path d="M4 17l5-5 4 3 7-8"/><path d="M15 7h5v5"/></svg></i></div>
-    <div class="dash-num num" data-count-to="<?= (int)round($curTotals['sales']) ?>">0</div>
-    <?php $d = dash_delta_pct($curTotals['sales'], $prevTotals['sales']); ?>
-    <div class="kpi-delta <?= e($d['dir']) ?>"><?= $d['dir']==='up'?'▲':($d['dir']==='down'?'▼':'•') ?> <?= e($d['label']) ?></div>
-    <div class="kpi-delta" style="color:#8a97ab;margin-top:2px"><?= count($dashCheck) ?> invoice<?= count($dashCheck) === 1 ? '' : 's' ?> · every currency in PKR</div>
-  </div>
-  <div class="dash-card kc" style="--kc:#d97706;--kcs:#fdf1e1;<?= $cardCss ?>;animation:zrise .55s ease both">
-    <div class="kh"><span>Total Cost</span><i class="ki"><svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M16.5 7.5c0-1.9-2-3-4.5-3s-4.5 1.2-4.5 3 2 2.6 4.5 3 4.5 1.3 4.5 3.3-2 3-4.5 3-4.5-1.1-4.5-3"/></svg></i></div>
-    <div class="dash-num num" data-count-to="<?= (int)round($curTotals['cost']) ?>">0</div>
-    <?php $d = dash_delta_pct($curTotals['cost'], $prevTotals['cost']); ?>
-    <div class="kpi-delta <?= e($d['dir']) ?>"><?= $d['dir']==='up'?'▲':($d['dir']==='down'?'▼':'•') ?> <?= e($d['label']) ?></div>
-    <?php $costNotes = [];
-      if ($curTotals['breakeven_cost'] > 1) $costNotes[] = 'Includes ' . number_format($curTotals['breakeven_cost'], 0) . ' assumed break-even (not yet costed).';
-      if ($draftCost['items'] > 0) $costNotes[] = (int)$draftCost['items'] . ' costing' . ($draftCost['items'] === 1 ? '' : 's') . ' still draft (not locked) — ' . number_format($draftCost['sales'], 0) . ' of sales; profit on these can still change.';
-      if ($missingCostCount > 0) $costNotes[] = $missingCostProductCount . ' product' . ($missingCostProductCount === 1 ? '' : 's') . ' overdue for costing — see the list below.';
-      if ($costNotes): ?>
-    <details class="kw"><summary>⚠ <?= count($costNotes) ?> to check · details</summary><div class="kwp"><?php foreach ($costNotes as $cn): ?><div>⚠ <?= e($cn) ?></div><?php endforeach; ?></div></details>
-    <?php endif; ?>
-  </div>
-  <div class="dash-card kc" style="--kc:<?= $grossProfit>=0?'#107e3e':'#c0293f' ?>;--kcs:#e6f4ec;<?= $cardCss ?>;animation:zrise .6s ease both">
-    <div class="kh"><span>Gross Profit</span><i class="ki"><svg viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M7 16v-4M12 16V8M17 16v-7"/></svg></i></div>
-    <?php if ($curTotals['cost'] > 0): ?>
-    <div class="dash-num num" style="color:<?= $grossProfit>=0?'#16a34a':'#c0293f' ?>" data-count-to="<?= (int)round($grossProfit) ?>">0</div>
-    <?php $d = dash_delta_pct($grossProfit, $prevGrossProfit); ?>
-    <div class="kpi-delta <?= e($d['dir']) ?>"><?= $d['dir']==='up'?'▲':($d['dir']==='down'?'▼':'•') ?> <?= e($d['label']) ?></div>
-    <?php else: ?>
-    <div class="dash-num">—</div>
-    <div class="kpi-delta flat">No cost data yet — can't work out profit</div>
-    <?php endif; ?>
-  </div>
-  <div class="dash-card kc" style="--kc:#6b4fbb;--kcs:#f0ecfa;<?= $cardCss ?>;animation:zrise .65s ease both">
-    <div class="kh"><span>Avg. Profit %</span><i class="ki"><svg viewBox="0 0 24 24"><path d="M19 5L5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg></i></div>
-    <div class="dash-num"><?= $avgMarginPct !== null ? $avgMarginPct.'%' : '—' ?></div>
-    <div class="kpi-delta flat"><?= $curTotals['breakeven_cost'] > 1 ? 'Includes not-yet-costed sales, assumed break-even' : 'All sales in this period are costed' ?></div>
-  </div>
-  <div class="dash-card kc" style="--kc:#0e7490;--kcs:#e3f4f7;<?= $cardCss ?>;animation:zrise .7s ease both">
-    <div class="kh"><span>Active Shipments</span><i class="ki"><svg viewBox="0 0 24 24"><path d="M3 16l2 4h14l2-4"/><path d="M5 16V9h14v7"/><path d="M12 9V4"/></svg></i></div>
-    <div class="dash-num num" data-count-to="<?= (int)$activeShipments ?>">0</div>
-    <div class="kpi-delta flat">Draft or submitted, right now</div>
-  </div>
-  <div class="dash-card kc" style="--kc:#be185d;--kcs:#fbe9f1;<?= $cardCss ?>;animation:zrise .75s ease both">
-    <div class="kh"><span>Active Customers</span><i class="ki"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3 3 0 0 1 0 6M18 14c2 .7 3 2.6 3 6"/></svg></i></div>
-    <div class="dash-num num" data-count-to="<?= (int)$activeCustomers ?>">0</div>
-    <?php $d = dash_delta_pct($activeCustomers, $prevActiveCustomers); ?>
-    <div class="kpi-delta <?= e($d['dir']) ?>"><?= $d['dir']==='up'?'▲':($d['dir']==='down'?'▼':'•') ?> <?= e($d['label']) ?></div>
-  </div>
-</div>
+<!-- KPI CARDS — TWO ROWS OF SIX THAT TURN OVER (owner, 29 Nov 2026: "make
+     those modern and flipable and add more info … remove big card … 2nd line
+     same 6 card … add 3 new cards … back side flip and dynamic info").
+     The front keeps the figure it always had; a click turns the card and the
+     back says what the figure is made of. Everything on the back was already
+     worked out for this page — no extra reads, except the Production card's
+     two small sums. The big Orders / Sales contracts / Purchase contracts
+     cards are now cards of the second row, their top parties and the Urdu
+     total on the back. -->
+<?php
+  $dc_sh = fn(float $v): string => 'Rs ' . dash_short_pkr($v);
+  /* a list for the back of a card: [name, shown value, 0..100 bar] */
+  $dc_list = function (array $items, string $empty = 'Nothing in this period.'): string {
+      if (!$items) return '<div class="dc-empty">' . e($empty) . '</div>';
+      $h = '<ul>';
+      foreach (array_slice($items, 0, 4) as [$n, $v, $p]) $h .= '<li><span title="' . e($n) . '">' . e($n) . '</span><b>' . e($v) . '</b><i><em style="width:' . max(0, min(100, (float)$p)) . '%"></em></i></li>';
+      return $h . '</ul>';
+  };
+  /* a big figure that always fits its card: the longer the number, the smaller the type */
+  $dc_num = function (float $v, string $color = ''): string {
+      $len = strlen(number_format($v, 0)); $fs = $len > 13 ? 17 : ($len > 11 ? 19 : ($len > 9 ? 22 : 0));
+      $st = ($fs ? 'font-size:' . $fs . 'px !important;' : '') . ($color ? 'color:' . $color . ';' : '');
+      return '<div class="dash-num num"' . ($st ? ' style="' . $st . '"' : '') . ' data-count-to="' . (int)round($v) . '" title="' . number_format($v, 0) . '">0</div>';
+  };
+  $dc_delta = function (float $cur, float $prev): string {
+      $d = dash_delta_pct($cur, $prev);
+      return '<span class="kpi-delta ' . e($d['dir']) . '">' . ($d['dir'] === 'up' ? '▲' : ($d['dir'] === 'down' ? '▼' : '•')) . ' ' . e($d['label']) . '</span>';
+  };
+  $ico = [
+    'sales' => '<path d="M4 17l5-5 4 3 7-8"/><path d="M15 7h5v5"/>',
+    'cost' => '<path d="M12 3v18"/><path d="M16.5 7.5c0-1.9-2-3-4.5-3s-4.5 1.2-4.5 3 2 2.6 4.5 3 4.5 1.3 4.5 3.3-2 3-4.5 3-4.5-1.1-4.5-3"/>',
+    'profit' => '<path d="M4 20h16"/><path d="M7 16v-4M12 16V8M17 16v-7"/>',
+    'pct' => '<path d="M19 5L5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
+    'ship' => '<path d="M3 16l2 4h14l2-4"/><path d="M5 16V9h14v7"/><path d="M12 9V4"/>',
+    'cust' => '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3 3 0 0 1 0 6M18 14c2 .7 3 2.6 3 6"/>',
+    'Orders (proforma invoices)' => '<path d="M3 4h2l2.2 10.2a1 1 0 0 0 1 .8h8.6a1 1 0 0 0 1-.8L19.5 8H6.2"/><circle cx="9" cy="19" r="1.3"/><circle cx="17" cy="19" r="1.3"/>',
+    'Sales contracts' => '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>',
+    'Purchase contracts' => '<path d="M3 21V10l5 3V10l5 3V10l5 3v8z"/><path d="M3 21h18"/>',
+    'prod' => '<path d="M4 20V9l5 3V9l5 3V6h6v14z"/><path d="M8 17h2M13 17h2"/>',
+    'check' => '<path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17h.01"/>',
+    'top' => '<path d="M12 3l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.4 6.8 19.2l1-5.9L3.5 9.2l5.9-.8z"/>',
+  ];
+  $C = [];   // [key, label, colour, soft colour, icon, front html, foot html, back title, back html]
 
-<?php if ($canSeeAnalytics && $curBlocks):
-  /* ONE LINE, ONE PKR FIGURE EACH. Orders and contracts are added up in every
-     currency behind the scenes with the Settings rates; only the total is
-     shown, so the page stays easy to read. Sales invoices are not repeated
-     here — that is the Total Sales card above. */
-  $stripItems = [];
-  foreach ($curBlocks as $blk) {
-      if ($blk['title'] === 'Sales invoices') continue;
+  /* ---- row 1 ---- */
+  $sales = (float)$curTotals['sales'];
+  $tc = array_slice($topCustomers, 0, 6);
+  $C[] = ['sales', 'Total Sales', '#0a6ed1', '#e8f1fc', $ico['sales'],
+      $dc_num($sales),
+      $dc_delta($sales, (float)$prevTotals['sales']) . '<span class="dc-sub">' . count($dashCheck) . ' invoice' . (count($dashCheck) === 1 ? '' : 's') . ' · every currency in PKR</span>',
+      'Top customers', $dc_list(array_map(fn($r) => [$r['name'], $dc_sh($r['sales']), $sales > 0 ? $r['sales'] / $sales * 100 : 0], $tc))];
+
+  $cost = (float)$curTotals['cost'];
+  $costNotes = [];
+  if ($curTotals['breakeven_cost'] > 1) $costNotes[] = ['Assumed break-even (not costed yet)', $dc_sh((float)$curTotals['breakeven_cost']), $cost > 0 ? $curTotals['breakeven_cost'] / $cost * 100 : 0];
+  if ($draftCost['items'] > 0) $costNotes[] = [(int)$draftCost['items'] . ' costing' . ($draftCost['items'] === 1 ? '' : 's') . ' still draft (not locked)', $dc_sh($draftCost['sales']), $sales > 0 ? $draftCost['sales'] / $sales * 100 : 0];
+  if ($missingCostCount > 0) $costNotes[] = [$missingCostProductCount . ' product' . ($missingCostProductCount === 1 ? '' : 's') . ' overdue for costing', $dc_sh($missingCostTotalPkr), $sales > 0 ? $missingCostTotalPkr / $sales * 100 : 0];
+  $realCost = max(0.0, $cost - (float)$curTotals['breakeven_cost']);
+  $C[] = ['cost', 'Total Cost', '#d97706', '#fdf1e1', $ico['cost'],
+      $dc_num($cost),
+      $dc_delta($cost, (float)$prevTotals['cost']) . ($costNotes ? '<span class="dc-warn">⚠ ' . count($costNotes) . ' to check — turn the card</span>' : '<span class="dc-sub">all costings entered</span>'),
+      'Cost is made of', $dc_list(array_merge([['Costed (Final Costing)', $dc_sh($realCost), $cost > 0 ? $realCost / $cost * 100 : 0]], $costNotes))];
+
+  $pByProfit = $productRows; usort($pByProfit, fn($a, $b) => $b['profit'] <=> $a['profit']);
+  $maxP = max(1.0, ...array_map(fn($r) => abs((float)$r['profit']), $pByProfit ?: [['profit' => 1]]));
+  $C[] = ['profit', 'Gross Profit', $grossProfit >= 0 ? '#107e3e' : '#c0293f', '#e6f4ec', $ico['profit'],
+      $curTotals['cost'] > 0 ? $dc_num($grossProfit, $grossProfit >= 0 ? '#16a34a' : '#c0293f') : '<div class="dash-num">—</div>',
+      $curTotals['cost'] > 0 ? $dc_delta($grossProfit, $prevGrossProfit) : '<span class="dc-sub">No cost data yet — can\'t work out profit</span>',
+      'Most profit, by product', $dc_list(array_map(fn($r) => [$r['name'], $dc_sh($r['profit']), abs($r['profit']) / $maxP * 100], array_slice($pByProfit, 0, 6)))];
+
+  $low = $marginRows; usort($low, fn($a, $b) => $a['pct'] <=> $b['pct']);
+  $mItems = array_map(fn($r) => ['▲ ' . $r['name'], number_format($r['pct'], 1) . '%', min(100, max(0, $r['pct']))], $marginLeaders);
+  foreach (array_slice($low, 0, 2) as $r) if (!in_array($r, $marginLeaders, true)) $mItems[] = ['▼ ' . $r['name'], number_format($r['pct'], 1) . '%', min(100, max(0, $r['pct']))];
+  $C[] = ['pct', 'Avg. Profit %', '#6b4fbb', '#f0ecfa', $ico['pct'],
+      '<div class="dash-num">' . ($avgMarginPct !== null ? $avgMarginPct . '%' : '—') . '</div>',
+      '<span class="dc-sub">' . ($curTotals['breakeven_cost'] > 1 ? 'Includes not-yet-costed sales, assumed break-even' : 'All sales in this period are costed') . '</span>',
+      'Best ▲ · weakest ▼ margin', $dc_list($mItems)];
+
+  $sb = $statusBreakdown; $allS = max(1, (int)$totalShipments);
+  $C[] = ['ship', 'Active Shipments', '#0e7490', '#e3f4f7', $ico['ship'],
+      '<div class="dash-num num" data-count-to="' . (int)$activeShipments . '">0</div>',
+      '<span class="dc-sub">Draft or submitted, right now · ' . count($myPendingTasks) . ' waiting on you</span>',
+      'Shipments by status', $dc_list([['Draft', number_format($sb['draft']), $sb['draft'] / $allS * 100], ['Submitted — awaiting approval', number_format($sb['submitted']), $sb['submitted'] / $allS * 100],
+          ['Approved & locked', number_format($sb['approved_locked']), $sb['approved_locked'] / $allS * 100], ['All time', number_format((int)$totalShipments), 100]])];
+
+  $mk = array_slice($topMarkets, 0, 6, true); $mkT = array_sum($topMarkets) ?: 1;
+  $C[] = ['cust', 'Active Customers', '#be185d', '#fbe9f1', $ico['cust'],
+      '<div class="dash-num num" data-count-to="' . (int)$activeCustomers . '">0</div>',
+      $dc_delta((float)$activeCustomers, (float)$prevActiveCustomers) . '<span class="dc-sub">' . count($topMarkets) . ' market' . (count($topMarkets) === 1 ? '' : 's') . ' this period</span>',
+      'Top markets (sales)', $dc_list(array_map(fn($n, $v) => [$n, $dc_sh($v), $v / $mkT * 100], array_keys($mk), array_values($mk)))];
+
+  /* ---- row 2: orders and contracts (the old big cards) ---- */
+  $blk = []; foreach ($curBlocks as $b) $blk[$b['title']] = $b;
+  foreach ([['Orders (proforma invoices)', 'Orders', '#0a4f96', '#eaf2fc'], ['Sales contracts', 'Sales contracts', '#1f6b35', '#eef8f0'], ['Purchase contracts', 'Purchases', '#8a5a00', '#fff6e5']] as [$t, $lbl, $col, $soft]) {
       $tot = 0.0; $cnt = 0; $noRate = [];
-      foreach ($blk['rows'] as $r) { $one = $pkrFor1($r['cur']); if ($one <= 0) $noRate[$r['cur']] = true; $tot += $r['own'] * ($one > 0 ? $one : 1); $cnt += $r['n']; }
-      $stripItems[] = ['title' => $blk['title'], 'tot' => $tot, 'cnt' => $cnt, 'noRate' => array_keys($noRate)];
+      foreach (($blk[$t]['rows'] ?? []) as $r) { $one = $pkrFor1($r['cur']); if ($one <= 0) $noRate[$r['cur']] = true; $tot += $r['own'] * ($one > 0 ? $one : 1); $cnt += $r['n']; }
+      $tp = array_slice($topParties[$t] ?? [], 0, 5, true);
+      $C[] = [md5($t), $lbl, $col, $soft, $ico[$t],
+          $dc_num($tot),
+          '<span class="dc-sub">' . $cnt . ' in ' . e($periodLabel) . ' · PKR' . ($noRate ? ' · <b style="color:#9b1c2a">no rate for ' . e(implode(', ', array_keys($noRate))) . '</b>' : '') . '</span>',
+          'Biggest parties', $dc_list(array_map(fn($n, $v) => [$n, $dc_sh($v), $tot > 0 ? $v / $tot * 100 : 0], array_keys($tp), array_values($tp)), 'No ' . strtolower($lbl) . ' in this period.')
+            . '<div class="dc-ur" title="' . e(number_format($tot, 0)) . ' rupees">کل رقم: ' . e(dash_urdu_rupees($tot)) . '</div>'];
   }
-  if ($stripItems): ?>
-<?php /* EACH CARD SAYS WHO IS BEHIND ITS TOTAL (owner, 21 Nov 2026): the
-         total stays on the left as before; the empty right side lists the
-         three biggest parties and says the total in Urdu, the Pakistani way. */
-  $tone = ['Orders (proforma invoices)' => ['#eaf2fc', '#0a4f96'], 'Sales contracts' => ['#eef8f0', '#1f6b35'], 'Purchase contracts' => ['#fff6e5', '#8a5a00']];
-  $ico = ['Orders (proforma invoices)' => '<path d="M3 4h2l2.2 10.2a1 1 0 0 0 1 .8h8.6a1 1 0 0 0 1-.8L19.5 8H6.2"/><circle cx="9" cy="19" r="1.3"/><circle cx="17" cy="19" r="1.3"/>',
-          'Sales contracts' => '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>',
-          'Purchase contracts' => '<path d="M3 21V10l5 3V10l5 3V10l5 3v8z"/><path d="M3 21h18"/>'];
+
+  /* ---- row 2: three new cards ---- */
+  /* PRODUCTION — what the floor made in this period (two small sums) */
+  $pr = ['q' => 0.0, 'a' => 0.0, 'w' => 0, 'pq' => 0.0, 'sets' => 0.0, 'st' => []];
+  try {
+      $q = db()->prepare("SELECT COALESCE(stage,'') s, SUM(qty) q, SUM(amount) a, COUNT(DISTINCT worker_id) w FROM zp_entries WHERE status='active' AND entry_date BETWEEN ? AND ? GROUP BY COALESCE(stage,'')");
+      $q->execute([$curFrom, $curTo]);
+      foreach ($q->fetchAll() as $r) { $pr['q'] += (float)$r['q']; $pr['a'] += (float)$r['a']; $pr['st'][$r['s'] !== '' ? $r['s'] : '(no stage)'] = (float)$r['q']; }
+      $q = db()->prepare("SELECT COUNT(DISTINCT worker_id) FROM zp_entries WHERE status='active' AND entry_date BETWEEN ? AND ?"); $q->execute([$curFrom, $curTo]); $pr['w'] = (int)$q->fetchColumn();
+      $q = db()->prepare("SELECT COALESCE(SUM(qty),0) FROM zp_entries WHERE status='active' AND entry_date BETWEEN ? AND ?"); $q->execute([$prevFrom, $prevTo]); $pr['pq'] = (float)$q->fetchColumn();
+      $q = db()->prepare("SELECT COALESCE(SUM(sets_made),0) FROM zp_assembly WHERE status='active' AND made_date BETWEEN ? AND ?"); $q->execute([$curFrom, $curTo]); $pr['sets'] = (float)$q->fetchColumn();
+  } catch (Throwable $e) {}
+  $stI = []; foreach ($pr['st'] as $n => $v) $stI[] = [$n, number_format($v) . ' pcs', $pr['q'] > 0 ? $v / $pr['q'] * 100 : 0];
+  $stI[] = ['Sets made (Make Sets)', number_format($pr['sets']), 100];
+  $C[] = ['prod', 'Production', '#0f766e', '#e2f5f2', $ico['prod'],
+      $dc_num($pr['q']),
+      $dc_delta($pr['q'], $pr['pq']) . '<span class="dc-sub">pieces of work · ' . $pr['w'] . ' worker' . ($pr['w'] === 1 ? '' : 's') . ' · ' . e($dc_sh($pr['a'])) . ' wages</span>',
+      'This period', $dc_list($stI) . '<a class="dc-go" href="production_dashboard.php?from=' . e($curFrom) . '&amp;to=' . e($curTo) . '">Production dashboard →</a>'];
+
+  /* TO CHECK — everything on this page that needs somebody */
+  $chk = [];
+  if ($dashOdd) $chk[] = ['Invoices — sales far above cost', (string)$dashOdd, 100];
+  if ($missingCostProductCount) $chk[] = ['Products overdue for costing', (string)$missingCostProductCount, 100];
+  if ($draftCost['items']) $chk[] = ['Costings still draft', (string)(int)$draftCost['items'], 100];
+  if ($fxMissingList) $chk[] = ['Currencies with no rate', implode(', ', $fxMissingList), 100];
+  if ($myPendingTasks) $chk[] = ['Shipments waiting on you', (string)count($myPendingTasks), 100];
+  $nChk = (int)$dashOdd + (int)$missingCostProductCount + (int)$draftCost['items'] + count($fxMissingList) + count($myPendingTasks);
+  $C[] = ['check', 'To check', $nChk ? '#c2410c' : '#107e3e', $nChk ? '#fff1e6' : '#e6f4ec', $ico['check'],
+      '<div class="dash-num num" style="color:' . ($nChk ? '#c2410c' : '#16a34a') . '" data-count-to="' . $nChk . '">0</div>',
+      '<span class="dc-sub">' . ($nChk ? 'things that need somebody — turn the card' : 'nothing waiting — all clear') . '</span>',
+      'Needs attention', $dc_list($chk, 'Nothing to check in this period.') . ($nChk ? '<a class="dc-go" href="#dashCheckBox">See the details below →</a>' : '')];
+
+  /* TOP PRODUCT — the best seller, and the next ones on the back */
+  $top1 = $productRows[0] ?? null; $pT = array_sum(array_column($productRows, 'sales')) ?: 1;
+  $C[] = ['top', 'Top Product', '#9333ea', '#f4ecfd', $ico['top'],
+      '<div class="dash-num dc-txt" title="' . e($top1['name'] ?? '') . '">' . e($top1 ? dash_short_name($top1['name'], 22) : '—') . '</div>',
+      $top1 ? '<span class="dc-sub">' . $dc_sh($top1['sales']) . ' · ' . number_format($top1['sales'] / $pT * 100, 0) . '% of product sales · ' . number_format($top1['pct'], 1) . '% profit</span>' : '<span class="dc-sub">No product sales in this period</span>',
+      'Best sellers', $dc_list(array_map(fn($r) => [$r['name'], $dc_sh($r['sales']), $r['sales'] / $pT * 100], array_slice($productRows, 0, 6)))];
 ?>
 <style>
-.dash-pc{display:grid;grid-template-columns:minmax(150px,.85fr) minmax(0,1.4fr);gap:14px;align-items:stretch}
-html body .dash-card.dash-pc{border-radius:10px !important;border:1px solid #e1e7ef !important;background:linear-gradient(180deg,#ffffff 0%,#fbfcfe 100%) !important;
-  box-shadow:0 1px 2px rgba(16,32,56,.06),0 4px 12px rgba(16,32,56,.07) !important}
-.dash-pc .r{border-left:1px solid #e6ebf1;padding-left:14px;display:flex;flex-direction:column;gap:3px;min-width:0}
-.dash-pc .p{display:flex;align-items:center;gap:7px;font-size:12px;color:#33415c;padding:2px 0;border-bottom:1px solid #f1f4f7;min-width:0}
-.dash-pc .p:last-of-type{border-bottom:0}
-.dash-pc .p svg{flex:none;width:14px;height:14px;fill:none;stroke:#8a97ab;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.dash-pc .p span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dash-pc .p b{font-weight:600;color:#152033;white-space:nowrap;font-variant-numeric:tabular-nums}
-.dash-pc .ur{margin-top:auto;direction:rtl;text-align:right;font-family:'Noto Naskh Arabic','Jameel Noori Nastaleeq','Segoe UI',Tahoma,sans-serif;font-size:12px;border-radius:4px;padding:3px 8px;line-height:1.5;word-spacing:-1px}
-.dash-pc .none{font-size:12px;color:#8a97ab}
-@media(max-width:700px){.dash-pc{grid-template-columns:1fr}.dash-pc .r{border-left:0;padding-left:0;border-top:1px solid #e6ebf1;padding-top:8px}}
+/* the flip cards (29 Nov 2026) */
+/* THE PAGE NEVER GETS WIDER THAN THE SCREEN: with the full menu pinned the
+   content column grew to its widest chart and the right side was cut off.
+   It may now shrink to the screen; a wide table scrolls inside its own box. */
+.app:has(.dcg){grid-template-columns:262px minmax(0,1fr)}
+html.zm-rail .app:has(.dcg){grid-template-columns:62px minmax(0,1fr)}
+@media(max-width:1100px){.app:has(.dcg){grid-template-columns:minmax(0,1fr)}}
+.content:has(.dcg){min-width:0}
+.content:has(.dcg) .dash-card:has(table){max-width:100%;overflow-x:auto}
+.dcbar{display:flex;justify-content:space-between;align-items:center;margin:0 0 8px;font-size:12px;color:#8a97ab}
+.dcbar button{border:1px solid #d9e0ea;background:#fff;color:#0a6ed1;border-radius:6px;padding:4px 10px;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.dcg{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;margin-bottom:20px}
+@media (max-width:1280px){.dcg{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:640px){.dcg{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}}
+.dfc{perspective:1100px;height:178px;cursor:pointer;outline:none;animation:zrise .5s ease both}
+.dfc .in{position:relative;width:100%;height:100%;transition:transform .65s cubic-bezier(.4,.2,.2,1);transform-style:preserve-3d}
+.dfc.flip .in{transform:rotateY(180deg)}
+.dfc .fa{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:12px;padding:12px 14px;overflow:hidden;display:flex;flex-direction:column}
+.dfc .fr{background:linear-gradient(180deg,#fff 0%,#fbfcfe 100%);border:1px solid #e1e7ef;box-shadow:0 1px 2px rgba(16,32,56,.06),0 6px 16px rgba(16,32,56,.07);border-top:4px solid var(--kc)}
+.dfc:hover .fr{box-shadow:0 2px 4px rgba(16,32,56,.08),0 12px 26px rgba(16,32,56,.14);transform:translateZ(0)}
+.dfc:focus-visible .fa{box-shadow:0 0 0 3px rgba(10,110,209,.35)}
+.dfc .bk{transform:rotateY(180deg);background:linear-gradient(155deg,#14273d 0%,#1e3b5a 100%);color:#fff;border-top:4px solid var(--kc)}
+.dfc .kh{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.dfc .kh span{color:#5a6b82;font-size:12px;font-weight:600}
+.dfc .bk .kh span{color:rgba(255,255,255,.72)}
+.dfc .ki{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:var(--kcs);flex:none}
+.dfc .ki svg{width:15px;height:15px;fill:none;stroke:var(--kc);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.dfc .turn{font-size:13px;color:rgba(255,255,255,.6)}
+.dfc .fr .turn{color:#a3afbf;transition:transform .35s}
+.dfc:hover .fr .turn{transform:rotate(180deg);color:var(--kc)}
+.dfc .dash-num{margin-top:8px !important;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dfc .dash-num.dc-txt{font-size:18px !important;line-height:1.25;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.dfc .ft{margin-top:auto;display:flex;flex-direction:column;gap:2px}
+.dfc .ft .kpi-delta{margin-top:0}
+.dfc .dc-sub{font-size:11px;color:#8a97ab;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dfc .dc-warn{font-size:11px;font-weight:700;color:#b45309}
+.dfc ul{list-style:none;margin:6px 0 0;padding:0;overflow:auto;flex:1;font-size:11.5px}
+.dfc li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 8px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,.09)}
+.dfc li:last-child{border-bottom:0}
+.dfc li span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dfc li b{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dfc li i{grid-column:1/3;height:3px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden;display:block}
+.dfc li i em{display:block;height:100%;background:#5fb4ff;border-radius:2px}
+.dfc .dc-empty{color:rgba(255,255,255,.6);font-size:12px;margin-top:10px}
+.dfc .dc-ur{direction:rtl;text-align:right;font-family:'Noto Naskh Arabic','Jameel Noori Nastaleeq','Segoe UI',Tahoma,sans-serif;font-size:11.5px;color:#cfe5ff;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dfc .dc-go{color:#8cc8ff;font-size:11.5px;font-weight:600;text-decoration:none;margin-top:4px}
+.dfc .dc-go:hover{text-decoration:underline}
+@media (prefers-reduced-motion:reduce){.dfc .in{transition:none}}
 </style>
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;margin-bottom:16px">
-  <?php foreach ($stripItems as $it):
-      $tp = array_slice($topParties[$it['title']] ?? [], 0, 3, true);
-      $tc = $tone[$it['title']] ?? ['#f2f4f6', '#33415c'];
-      $ic = $ico[$it['title']] ?? $ico['Sales contracts']; ?>
-  <div class="dash-card dash-pc" style="<?= $cardCss ?>;padding:14px 18px">
-    <div>
-      <span style="color:#5a6b82;font-size:12.5px"><?= e($it['title']) ?></span>
-      <div style="font-size:20px;font-weight:700;color:#152033;font-variant-numeric:tabular-nums;margin-top:2px"><?= number_format($it['tot'], 0) ?></div>
-      <div style="font-size:11.5px;color:#8a97ab"><?= (int)$it['cnt'] ?> in <?= e($periodLabel) ?> · PKR<?= $it['noRate'] ? ' · <b style="color:#9b1c2a">no rate for ' . e(implode(', ', $it['noRate'])) . '</b>' : '' ?></div>
-    </div>
-    <div class="r">
-      <?php if ($tp): foreach ($tp as $nm => $v): ?>
-        <div class="p" title="<?= e($nm) ?> — PKR <?= number_format($v, 0) ?>"><svg viewBox="0 0 24 24"><?= $ic ?></svg><span><?= e(dash_short_name((string)$nm)) ?></span><b>Rs <?= e(dash_short_pkr((float)$v)) ?></b></div>
-      <?php endforeach; else: ?><div class="none">No party named in this period.</div><?php endif; ?>
-      <div class="ur" style="background:<?= $tc[0] ?>;color:<?= $tc[1] ?>" title="<?= e(number_format($it['tot'], 0)) ?> rupees">کل رقم: <?= e(dash_urdu_rupees($it['tot'])) ?></div>
-    </div>
-  </div>
-  <?php endforeach; ?>
+<div class="dcbar"><span>Click a card to turn it — the back says what the figure is made of</span><button type="button" id="dcAll">⟲ Turn all cards</button></div>
+<div class="dcg" id="dcg">
+<?php foreach ($C as $i => [$key, $lbl, $col, $soft, $icon, $front, $foot, $backT, $back]): ?>
+  <div class="dfc" tabindex="0" role="button" aria-label="<?= e($lbl) ?> — click to turn the card" data-dc="<?= e($key) ?>" style="--kc:<?= e($col) ?>;--kcs:<?= e($soft) ?>;animation-delay:<?= number_format($i * 0.04, 2) ?>s"><div class="in">
+    <div class="fa fr"><div class="kh"><span><?= e($lbl) ?></span><span style="display:flex;gap:6px;align-items:center"><span class="turn" title="Turn for the detail">⟲</span><i class="ki"><svg viewBox="0 0 24 24"><?= $icon ?></svg></i></span></div>
+      <?= $front ?><div class="ft"><?= $foot ?></div></div>
+    <div class="fa bk"><div class="kh"><span><?= e($backT) ?></span><span class="turn">⟲</span></div><?= $back ?></div>
+  </div></div>
+<?php endforeach; ?>
 </div>
-<?php endif; endif; ?>
+<script>
+(function () {
+  var g = document.getElementById('dcg'); if (!g) return;
+  var K = 'dash_cards_flipped', on = {};
+  try { on = JSON.parse(localStorage.getItem(K) || '{}') || {}; } catch (e) { on = {}; }
+  function save() { try { localStorage.setItem(K, JSON.stringify(on)); } catch (e) {} }
+  [].forEach.call(g.querySelectorAll('.dfc'), function (c) { if (on[c.getAttribute('data-dc')]) c.classList.add('flip'); });
+  g.addEventListener('click', function (e) {
+    if (e.target.closest('a')) return;                       // a link on the back still works
+    var c = e.target.closest('.dfc'); if (!c) return;
+    c.classList.toggle('flip'); on[c.getAttribute('data-dc')] = c.classList.contains('flip'); save();
+  });
+  g.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('dfc')) { e.preventDefault(); e.target.click(); } });
+  document.getElementById('dcAll').addEventListener('click', function () {
+    var any = g.querySelector('.dfc:not(.flip)');
+    [].forEach.call(g.querySelectorAll('.dfc'), function (c) { c.classList.toggle('flip', !!any); on[c.getAttribute('data-dc')] = !!any; }); save();
+  });
+})();
+</script>
 
 <?php if ($canSeeAnalytics && $dashCheck): ?>
-<details class="dash-card" style="<?= $cardCss ?>;padding:14px 20px;margin-bottom:16px<?= $dashOdd ? ';border-color:rgba(190,30,45,.4)' : '' ?>" <?= $dashOdd ? 'open' : '' ?>>
+<details id="dashCheckBox" class="dash-card" style="<?= $cardCss ?>;padding:14px 20px;margin-bottom:16px<?= $dashOdd ? ';border-color:rgba(190,30,45,.4)' : '' ?>" <?= $dashOdd ? 'open' : '' ?>>
   <summary style="cursor:pointer;font-weight:700;font-size:13.5px;color:<?= $dashOdd ? '#9b1c2a' : '#152033' ?>">
     <?= $dashOdd ? '⚠ ' . $dashOdd . ' invoice' . ($dashOdd === 1 ? '' : 's') . ' to check — sales far above the cost entered. ' : '' ?>How these figures were worked out (<?= count($dashCheck) ?> invoice<?= count($dashCheck) === 1 ? '' : 's' ?> in <?= e($periodLabel) ?>)
   </summary>
