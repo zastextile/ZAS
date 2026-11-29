@@ -756,7 +756,7 @@ if ($id) {
             $pfLive = null; try { require_once __DIR__ . '/includes/zprod.php'; $pfLive = zp_order_status((int)$pf['id'])[(int)$pf['id']] ?? null; } catch (Throwable $e) {}
             $pfLs = ['new' => 'Not started', 'run' => 'In progress', 'stalled' => 'Stalled — nothing for 7 days', 'done' => 'Done', 'nolink' => 'Lines not linked to products'][$pfLive['status'] ?? 'new']; ?>
           <span class="zf-pill p-ok" style="display:inline-block;font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:3px;border:1px solid #c6e6cf;background:#eef8f0;color:#256f3a"><?= e($pfLs) ?><?= $pfLive && in_array($pfLive['status'], ['run', 'stalled'], true) ? ' · ' . e((string)$pfLive['pct']) . '%' : '' ?></span>
-          <a href="production_orders.php?order=<?= (int)$pf['id'] ?>" style="color:#0a6ed1;font-weight:600;text-decoration:none">Order status →</a>
+          <a href="production_reports.php?order=<?= (int)$pf['id'] ?>" style="color:#0a6ed1;font-weight:600;text-decoration:none">Order status →</a>
         </div>
         <?php endif; ?>
       </div>
@@ -1560,7 +1560,7 @@ $J = fn($v) => json_encode($v, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_
     if (!r.pe) return '<div class="pf-pr">' + sw + '<span style="color:#9aa8b6">Off</span></div>';
     var p = PS[r.ps] || PS.new;
     return '<div class="pf-pr">' + sw + '<span><span style="color:' + p[1] + ';font-weight:600">' + p[0] + (r.ps === 'run' || r.ps === 'stalled' ? ' · ' + r.pp + '%' : '') + '</span>'
-      + '<div class="s2"><a href="production_orders.php?order=' + r.id + '" onclick="event.stopPropagation()">Order status →</a></div></span></div>'; } });
+      + '<div class="s2"><a href="production_reports.php?order=' + r.id + '" onclick="event.stopPropagation()">Order status →</a></div></span></div>'; } });
   var csv = [['PI no.', function(r){ return r.no; }], ['Date', function(r){ return r.date; }], ['Customer', function(r){ return r.cust; }], ['Costing product', function(r){ return r.prod; }], ['Qty', function(r){ return r.qty; }], ['Currency', function(r){ return r.cur; }]];
   if (MONEY) csv.push(['Value', function(r){ return r.val.toFixed(2); }]);
   csv.push(['Status', function(r){ return (ST[r.status] || [r.status])[0]; }], ['Shipment made', function(r){ return r.ship ? 'yes' : ''; }],

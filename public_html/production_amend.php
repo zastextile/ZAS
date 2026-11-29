@@ -259,7 +259,7 @@ page_header('Correct Entries');
       <label>To<input class="zf-in" type="date" name="to" value="<?= e($to) ?>" max="<?= e(date('Y-m-d')) ?>"></label>
       <button class="zf-btn pri">Show</button>
       <a class="zf-btn" href="production_entry.php">Daily entry</a>
-      <a class="zf-btn" href="production_orders.php">Order status</a>
+      <a class="zf-btn" href="production_reports.php?r=fin&amp;g=ord">Order status</a>
     </form>
   </div>
 

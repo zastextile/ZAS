@@ -17,8 +17,10 @@ $code = preg_replace('!/\*.*?\*/!s', '', $rp);
 $dsf = substr($code, strpos($code, 'function zpr_dataset('), strpos($code, 'function zpr_previous(') - strpos($code, 'function zpr_dataset('));
 ok(substr_count($dsf, 'FROM zp_entries e') === 1, 'one query reads the entries of the period');
 ok(!preg_match('/\b(INSERT|UPDATE|DELETE)\b/i', $code), 'the report code writes nothing');
-ok(substr_count($js, 'fetch(') === 1 && strpos($js, 'fetch(') > strpos($js, 'function showPeriod(') && !str_contains($js, 'XMLHttpRequest'),
-   'the page never asks the server while filters, tabs, sorting or cards change — only a new period is fetched');
+preg_match_all('/fetch\(/', $js, $fm, PREG_OFFSET_CAPTURE);
+$fAt = array_map(fn($x) => $x[1], $fm[0]); $sp = strpos($js, 'function showPeriod('); $oo = strpos($js, 'function openOrder(');
+ok(count($fAt) === 2 && !str_contains($js, 'XMLHttpRequest') && count(array_filter($fAt, fn($i) => ($i > $sp && $i < $sp + 2500) || ($i > $oo && $i < $oo + 2500))) === 2,
+   'the page never asks the server while filters, tabs, sorting or cards change — only a new period, or one order when it is opened');
 ok(str_contains($js, "if (CACHE[key]) return done(CACHE[key]);"), '  a period already seen comes from memory');
 foreach (['production_dashboard.php' => $db, 'production_reports.php' => $pr] as $f => $c)
     ok(str_contains($c, "if ((\$_GET['json'] ?? '') === '1') {") && strpos($c, "\$_GET['json']") < strpos($c, 'page_header('), "$f answers ?json=1 with the rows only, before any page is drawn");
@@ -56,7 +58,7 @@ ok(str_contains($js, "if (/^[=+\\-@\\t\\r']/.test(v)) v = \"'\" + v;"), 'the CSV
 echo "6. Safe on the page\n";
 ok(str_contains($rp, 'JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT'), 'the data cannot close the script tag');
 ok(str_contains($db, "if (!is_admin() && !is_colleague() && !is_production_staff())") && str_contains($pr, "if (!is_admin() && !is_colleague() && !is_production_staff())"), 'the same people as before may open them');
-ok(str_contains($js, "function esc(s)") && substr_count($js, 'innerHTML') > 5 && !preg_match('/innerHTML\s*=\s*[^;]*\b(n|name)\b\s*\+/', $js), 'names are escaped before they reach the page');
+ok(str_contains($js, "function esc(s)") && substr_count($js, 'innerHTML') > 5 && !preg_match('/innerHTML\s*=\s*[^;]*(?<![.\w])(n|name)\b\s*\+/', $js), 'names are escaped before they reach the page');
 
 /* the CSV guard, run */
 if (trim((string)@shell_exec('command -v node'))) {

@@ -260,3 +260,40 @@
 .zpr td.fst .fbx em{display:block;height:100%;border-radius:3px;transition:width .7s}
 .zpr td.fst b{font-weight:600;font-size:12px}
 .zpr td.fst small{display:block;font-size:10.5px;color:var(--soft)}
+/* THE PAGE NEVER GETS WIDER THAN THE SCREEN (owner, 29 Nov 2026: Every entry
+   pushed the Excel button and the last columns off the right side). A wide
+   table scrolls sideways inside its own box; the page itself stays put. */
+.zskin:has(> .zpr){min-width:0;max-width:100%}
+.zpr{min-width:0;width:100%;max-width:min(1560px,100%);overflow-x:clip}
+.zpr .rbox,.zpr .sec,.zpr .fbar,.zpr .tabs{min-width:0;max-width:100%}
+.zpr .tw{max-width:100%;overflow:auto}
+.zpr .tbar{min-width:0}
+.zpr .tbar input.q{min-width:140px}
+/* the full (pinned) menu: the content column may shrink to the screen, so the
+   table scrolls inside its box instead of pushing the page wider */
+.app:has(.zpr){grid-template-columns:262px minmax(0,1fr)}
+html.zm-rail .app:has(.zpr){grid-template-columns:62px minmax(0,1fr)}
+@media(max-width:1100px){.app:has(.zpr){grid-template-columns:minmax(0,1fr)}}
+.content:has(.zpr){min-width:0}
+/* the order panel (what Order Status was) */
+.zpr .side.wide{width:min(1180px,98vw)}
+.zpr .side .hb2{margin-left:auto;display:flex;gap:6px;align-items:center}
+.zpr .side .hb2 .btn{background:#fff;height:30px}
+.zpr .side .sh2 .hb2 button.x{margin-left:0}
+.zpr .side .sh2 h3 .pill{vertical-align:middle;margin-left:6px}
+.zpr .side .sec .sb{padding:10px 12px}
+.zpr .side .sec .tools .btn{height:26px}
+.zpr .side table.rt th{position:sticky;top:0}
+.zpr .opp{display:block;font-size:10.5px;color:#8396ab;white-space:nowrap}
+.zpr .opp.ok{color:#107e3e}
+.zpr .noparts .opp{display:none}
+.zpr .osw{display:inline-flex;gap:5px;align-items:center;font-size:12px;color:var(--mut);cursor:pointer}
+.zskin .zpr .osw input{width:14px!important;height:14px!important;margin:0!important}
+.zpr .wsbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 8px}
+.zpr .wsbar select,.zpr .wsbar input{height:30px;border:1px solid var(--line);border-radius:6px;padding:0 8px;font:inherit;font-size:12px;background:#fff}
+.zpr .wsbar input{min-width:200px}
+.zpr .ochart{display:flex;align-items:flex-end;gap:2px;height:110px;padding-top:6px}
+.zpr .ochart .c{flex:1;min-width:2px;height:100%;display:flex;flex-direction:column-reverse;background:#f6f8fa;border-radius:2px 2px 0 0}
+.zpr .ochart .c i{display:block;width:100%}
+.zpr .lgd{display:inline-block;width:9px;height:9px;border-radius:2px;margin:0 4px 0 8px;vertical-align:middle}
+.zpr .side.wide .cards{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}

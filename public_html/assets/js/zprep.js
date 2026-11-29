@@ -302,7 +302,12 @@
 
   /* ---------------- the side panel: one worker, order, product… in detail ---------------- */
   var SIDE = $('#zprSide'), OV = $('#zprOv');
-  function closeSide() { if (SIDE) { SIDE.classList.remove('on'); OV.classList.remove('on'); } }
+  function closeSide() { if (SIDE && SIDE.classList.contains('on')) { SIDE.classList.remove('on'); OV.classList.remove('on'); setOrderUrl(0); setTimeout(function () { if (!SIDE.classList.contains('on')) SIDE.classList.remove('wide'); }, 350); } }
+  /* ?order=ID in the address while an order is open, so the link can be shared */
+  function setOrderUrl(id) {
+    try { var u = new URL(location.href); if (id) u.searchParams.set('order', id); else u.searchParams.delete('order');
+      if (u.href !== location.href) history.replaceState(history.state, '', u.pathname + u.search + u.hash); } catch (e) {}
+  }
   if (OV) OV.addEventListener('click', closeSide);
   function miniTable(gs, nameFn, cols) {
     if (!gs.length) return '<div class="empty">Nothing.</div>';
@@ -331,6 +336,7 @@
     cs.push(kind === 'w'
       ? { id: 's4', label: 'Orders', col: '#1a9898', big: f0(group(rows, KEY.f).length), unit: 'PIs', foot: group(rows, KEY.o).length + ' operations', backT: 'Orders (pcs)', back: backList(group(rows, KEY.f).sort(function (a, b) { return b.q - a.q; }).slice(0, 8).map(function (g) { return { n: NAME.f(g), v: g.q }; })) }
       : { id: 's4', label: 'Workers', col: '#7c48c4', big: f0(people.length), unit: 'people', foot: people.length ? fq(Math.round(t.q / people.length)) + ' pcs each' : '', backT: 'Top workers', back: backList(top(people, 8).map(function (g) { return { n: NAME.w(g), v: measure(g) }; }), MONEY ? f0 : fq) });
+    SIDE.classList.remove('wide');
     SIDE.innerHTML = '<div class="sh2"><div><h3>' + esc(title) + '</h3><div class="s">' + esc(sub) + ' · ' + esc(fd(D.from) + ' – ' + fd(D.to)) + (nFilters() ? ' · filters on' : '') + '</div></div><button type="button" title="Close (Esc)">✕</button></div>'
       + '<div class="sb2"><div class="cards">' + cs.map(card).join('') + '</div>'
       + parts.map(function (p, i) {
@@ -338,9 +344,11 @@
           return '<div class="sec' + (i ? ' closed' : '') + '"><div class="sh"><span class="chev">▾</span><h2>' + p[1] + '</h2><span class="s2">' + gs.length + '</span></div><div class="fold"><div><div class="sb">' + miniTable(gs, NAME[p[0]], [p[2]]) + '</div></div></div></div>';
         }).join('') + '</div>';
     $('.sh2 button', SIDE).onclick = closeSide;
+    if (kind === 'f' && PAGE === 'rep') { var ob = document.createElement('a'); ob.className = 'btn sm'; ob.style.cssText = 'margin:0 0 10px;background:#fff'; ob.textContent = 'Open the whole order (all dates) →'; ob.href = '#';
+      ob.onclick = function (e) { e.preventDefault(); openOrder(F[k][2]); }; $('.sb2', SIDE).insertBefore(ob, $('.sb2', SIDE).firstChild); }
     SIDE.classList.add('on'); OV.classList.add('on');
   }
-  if (SIDE) { bindCards(SIDE); SIDE.addEventListener('click', function (e) { var h = e.target.closest('.sec>.sh'); if (h) h.parentNode.classList.toggle('closed'); }); }
+  if (SIDE) { bindCards(SIDE); SIDE.addEventListener('click', function (e) { var h = e.target.closest('.sec>.sh'); if (h && !e.target.closest('.tools')) h.parentNode.classList.toggle('closed'); }); }
 
   /* ======================= THE DASHBOARD ======================= */
   function drawDash() {
@@ -376,7 +384,7 @@
     var q = ST.q.toLowerCase().trim(); if (q) list = list.filter(function (o) { return (o.pi_no + ' ' + o.customer + ' ' + o.product + ' ' + o.size).toLowerCase().indexOf(q) >= 0; });
     var n = ORDALL ? list.length : Math.min(6, list.length);
     el.innerHTML = list.length ? list.slice(0, n).map(function (o, i) {
-      return '<a class="ord' + (i >= 6 ? ' extra' : '') + '" href="production_orders.php?order=' + o.proforma_id + '"><div class="top"><div><div class="nm">' + esc(o.product) + (o.size ? ' · ' + esc(o.size) : '') + '</div><div class="s">' + esc(o.pi_no) + ' · ' + esc(o.customer || '—') + ' · ' + fq(o.ordered) + ' ordered</div></div><div class="pc">' + Number(o.pct).toFixed(1) + '%</div></div>'
+      return '<a class="ord' + (i >= 6 ? ' extra' : '') + '" href="production_reports.php?order=' + o.proforma_id + '"><div class="top"><div><div class="nm">' + esc(o.product) + (o.size ? ' · ' + esc(o.size) : '') + '</div><div class="s">' + esc(o.pi_no) + ' · ' + esc(o.customer || '—') + ' · ' + fq(o.ordered) + ' ordered</div></div><div class="pc">' + Number(o.pct).toFixed(1) + '%</div></div>'
         + '<div class="bar"><em data-w="' + Math.max(0, Math.min(100, o.pct)) + '" class="' + (o.pct < 50 ? 'late' : '') + '"></em></div>' + (o.behind && o.behind.length ? '<div class="w">Waiting on ' + esc(o.behind.slice(0, 3).join(', ')) + (o.behind.length > 3 ? ' and ' + (o.behind.length - 3) + ' more' : '') + '</div>' : '') + '</a>';
     }).join('') + (list.length > 6 ? '<button type="button" class="btn sm more" id="ordMore">' + (ORDALL ? 'Show fewer' : 'Show all ' + list.length + ' lines') + '</button>' : '')
       : '<div class="empty">' + ((D.orders || []).length ? 'No open order matches the filter.' : 'No order is switched on for production yet.') + '</div>';
@@ -451,9 +459,27 @@
       if (!g.behind && o.behind) g.behind = o.behind;
       g.kids.push(o);
     });
-    out.forEach(function (g) { g.pct = g.ord ? Math.min(100, g.done / g.ord * 100) : 0; });
+    if (by === 'ord' && D.meta) {
+      /* switched on, but no line the floor can make: listed too, so it is fixed rather than forgotten */
+      var q = (ST.q + ' ' + TQ).toLowerCase().trim().split(/\s+/).filter(Boolean);
+      Object.keys(D.meta).forEach(function (id) {
+        if (m['f' + id] || ST.f.p.length || (ST.f.f.length && ST.f.f.indexOf(id) < 0)) return;
+        var mt = D.meta[id], t = (mt.pi + ' ' + mt.cust).toLowerCase(); if (!q.every(function (w) { return t.indexOf(w) >= 0; })) return;
+        out.push({ key: 'f' + id, kids: [], pi: mt.pi, cust: mt.cust, prod: '', f: +id, size: '', desc: '', ord: 0, ready: 0, sets: 0, done: 0, left: 0, made: 0, set: false, stages: [], behind: 'No line linked to a product yet', lines: 0, nolink: true });
+      });
+    }
+    out.forEach(function (g) { g.pct = g.ord ? Math.min(100, g.done / g.ord * 100) : 0; if (by === 'ord') { var mt = (D.meta || {})[String(g.f)] || {}; g.last = mt.last || ''; g.status = ordStatus(g); } });
     return out;
   }
+  /* NOT STARTED / IN PROGRESS / STALLED / DONE — the rule Order Status used:
+     stalled = started, not finished, nothing booked for 7 days */
+  var STW = { nolink: ['Lines not linked', '#fdecec', '#b00'], new: ['Not started', '#eef2f6', '#5b6f86'], run: ['In progress', '#e8f1fc', '#0a4f96'], stalled: ['Stalled', '#fff1e2', '#9a4a00'], done: ['Done', '#e6f4ea', '#107e3e'] };
+  function ordStatus(g) {
+    if (g.nolink) return 'nolink'; if (!g.last) return 'new'; if (g.pct >= 99.95) return 'done';
+    var t = dt(D.today || DAYS[DAYS.length - 1]); t.setDate(t.getDate() - 7);
+    return dt(g.last) < t ? 'stalled' : 'run';
+  }
+  function stPill(s) { var x = STW[s] || STW.new; return '<span class="pill" style="background:' + x[1] + ';color:' + x[2] + '">' + x[0] + '</span>'; }
   function stCell(st, name) {
     var x = null; (st || []).forEach(function (y) { if (y[0] === name) x = y; });
     if (!x || !x[1]) return '<td class="num" style="color:#c2cbd6">—</td>';
@@ -475,7 +501,10 @@
       { id: 'f3', label: 'Made in this period', col: '#1a9898', big: fq(t.made), unit: 'sets', foot: esc(fd(D.from) + ' – ' + fd(D.to)) + ' · Make Sets',
         backT: 'Made, by product', back: backList(prods.filter(function (p) { return p.m > 0; }).map(function (p) { return { n: p.n, v: p.m }; })) },
       { id: 'f4', label: 'Lines under 50%', col: '#e9730c', big: f0(t.behind), unit: 'of ' + list.length + ' lines', foot: 'open order lines, worst first on the back',
-        backT: 'Furthest behind', back: pctList(worst.slice(0, 8).map(function (o) { return { n: o.prod + (o.size ? ' · ' + o.size : '') + ' — ' + o.pi, a: o.done, b: o.ord }; })) }
+        backT: 'Furthest behind', back: pctList(worst.slice(0, 8).map(function (o) { return { n: o.prod + (o.size ? ' · ' + o.size : '') + ' — ' + o.pi, a: o.done, b: o.ord }; })) },
+      (function () { var gs = finGroup(list, 'ord'), c = { run: 0, stalled: 0, new: 0, done: 0, nolink: 0 }; gs.forEach(function (g) { c[g.status]++; });
+        return { id: 'f5', label: 'Orders in progress', col: '#0a4f96', big: f0(c.run), unit: 'of ' + gs.length + ' orders', foot: (c.stalled ? '<span style="color:#9a4a00">' + c.stalled + ' stalled</span> · ' : '') + c.new + ' not started · ' + c.done + ' done',
+          backT: 'Orders by status', back: backList([['run', 'In progress'], ['stalled', 'Stalled — nothing for 7 days'], ['new', 'Not started'], ['done', 'Done'], ['nolink', 'Lines not linked']].filter(function (x) { return c[x[0]]; }).map(function (x) { return { n: x[1], v: c[x[0]] }; }), f0) }; })()
     ];
   }
   function drawFinished() {
@@ -486,15 +515,18 @@
     var names = finStageNames(list), gs = finGroup(list, FING);
     var so = ST.sort && ST.sort.tab === 'fin' ? ST.sort : { k: 'pct', dir: 1 };
     var val = function (g, k) { if (k.indexOf('st:') === 0) { var x = null; g.stages.forEach(function (y) { if (y[0] === k.slice(3)) x = y; }); return x && x[1] ? x[2] / x[1] : -1; }
+      if (k === 'status') return ['nolink', 'stalled', 'new', 'run', 'done'].indexOf(g.status);
       return k === 'name' ? (FING === 'ord' ? g.pi : g.prod + ' ' + g.size) : g[k]; };
     gs.sort(function (a, b) { var x = val(a, so.k), y = val(b, so.k); return so.dir * (typeof x === 'string' ? x.localeCompare(y) : (x || 0) - (y || 0)); });
     var cols = [['name', FING === 'ord' ? 'Order (PI)' : FING === 'prod' ? 'Product' : 'Product · size'], ['ord', 'Ordered', 1]]
       .concat(names.map(function (n) { return ['st:' + n, n, 1]; }))
-      .concat([['ready', 'Ready', 1], ['sets', 'Sets made', 1], ['made', 'Made in period', 1], ['left', 'Left', 1], ['pct', 'Done', 1], ['behind', 'Waiting on']]);
+      .concat([['ready', 'Ready', 1], ['sets', 'Sets made', 1], ['made', 'Made in period', 1], ['left', 'Left', 1], ['pct', 'Done', 1]])
+      .concat(FING === 'ord' ? [['status', 'Status'], ['last', 'Last work']] : []).concat([['behind', 'Waiting on']]);
+    var XB = FING === 'ord' ? '<td></td><td></td>' : '';
     function label(g, lvl) {
       if (FING === 'ord' && lvl === 0) return '<span class="lk" data-fside="f|' + g.f + '">' + esc(g.pi) + '</span><small class="fsub">' + esc(g.cust || '') + ' · ' + g.lines + ' line' + (g.lines === 1 ? '' : 's') + '</small>';
       if (FING === 'prod' && lvl === 0) return '<b>' + esc(g.prod) + '</b><small class="fsub">' + g.lines + ' line' + (g.lines === 1 ? '' : 's') + '</small>';
-      return '<b>' + esc(g.prod) + (g.size ? ' · ' + esc(g.size) : '') + '</b><small class="fsub">' + esc(g.pi) + (g.cust ? ' · ' + esc(g.cust) : '') + (g.desc ? ' · ' + esc(g.desc) : '') + '</small>';
+      return '<b>' + esc(g.prod) + (g.size ? ' · ' + esc(g.size) : '') + '</b><small class="fsub"><span class="lk" data-fside="f|' + g.f + '" title="Open this order">' + esc(g.pi) + '</span>' + (g.cust ? ' · ' + esc(g.cust) : '') + (g.desc ? ' · ' + esc(g.desc) : '') + '</small>';
     }
     function row(g, lvl, key, hasKids) {
       var open = ST.open['fin:' + key], pct = g.pct;
@@ -503,13 +535,14 @@
         + names.map(function (n) { return stCell(g.stages, n); }).join('')
         + '<td class="num">' + fq(g.ready) + '</td><td class="num">' + (g.set ? fq(g.sets) : '<span style="color:#c2cbd6" title="one-part product: finished at its last stage">—</span>') + '</td><td class="num">' + (g.made ? fq(g.made) : '') + '</td>'
         + '<td class="num"><b>' + fq(g.left) + '</b></td><td class="num"><span class="pill" style="' + (pct >= 99.95 ? 'background:#e6f4ea;color:#107e3e' : pct < 50 ? 'background:#fff1e2;color:#9a4a00' : 'background:#e8f1fc;color:#0a4f96') + '">' + pct.toFixed(1) + '%</span></td>'
+        + (FING === 'ord' ? (lvl === 0 ? '<td>' + stPill(g.status) + '</td><td style="white-space:nowrap">' + (g.last ? esc(fd(g.last)) + ' ' + g.last.slice(0, 4) : '<span style="color:#c2cbd6">—</span>') + '</td>' : XB) : '')
         + '<td style="color:#9a5710;font-size:12px">' + esc(g.nosize || g.behind || '') + '</td></tr>';
       return h;
     }
     function partRows(o, lvl) {
       return (o.parts || []).map(function (p) {
         return '<tr class="g' + lvl + '"><td><span class="sp0"></span>' + esc(p[0]) + ' <small class="fsub" style="display:inline">× ' + fq(p[1]) + ' a set</small></td><td class="num">' + fq(o.ord * p[1]) + '</td>'
-          + names.map(function (n) { return stCell(p[2], n); }).join('') + '<td class="num" title="whole sets this part is good for">' + fq(p[3]) + '</td><td></td><td></td><td></td><td></td><td></td></tr>';
+          + names.map(function (n) { return stCell(p[2], n); }).join('') + '<td class="num" title="whole sets this part is good for">' + fq(p[3]) + '</td><td></td><td></td><td></td><td></td>' + XB + '<td></td></tr>';
       }).join('');
     }
     var body = [];
@@ -523,7 +556,7 @@
     var T = { ord: 0, ready: 0, sets: 0, made: 0, left: 0, done: 0 }; gs.forEach(function (g) { for (var k in T) T[k] += g[k] || 0; });
     var tst = []; gs.forEach(function (g) { g.stages.forEach(function (s) { var x = null; tst.forEach(function (y) { if (y[0] === s[0]) x = y; }); if (!x) { x = [s[0], 0, 0]; tst.push(x); } x[1] += s[1]; x[2] += s[2]; }); });
     var foot = '<tr><td>Total · ' + gs.length + '</td><td class="num">' + fq(T.ord) + '</td>' + names.map(function (n) { return stCell(tst, n); }).join('')
-      + '<td class="num">' + fq(T.ready) + '</td><td class="num">' + fq(T.sets) + '</td><td class="num">' + fq(T.made) + '</td><td class="num">' + fq(T.left) + '</td><td class="num">' + (T.ord ? (T.done / T.ord * 100).toFixed(1) : '0.0') + '%</td><td></td></tr>';
+      + '<td class="num">' + fq(T.ready) + '</td><td class="num">' + fq(T.sets) + '</td><td class="num">' + fq(T.made) + '</td><td class="num">' + fq(T.left) + '</td><td class="num">' + (T.ord ? (T.done / T.ord * 100).toFixed(1) : '0.0') + '%</td>' + XB + '<td></td></tr>';
     $('#zprT').innerHTML = gs.length ? '<table class="rt fin"><thead><tr>' + cols.map(function (c) { return '<th class="' + (c[2] ? 'num' : '') + '" data-fsort="' + esc(c[0]) + '">' + esc(c[1]) + (so.k === c[0] ? '<span class="ar">' + (so.dir > 0 ? '▲' : '▼') + '</span>' : '') + '</th>'; }).join('') + '</tr></thead><tbody>' + body.join('') + '</tbody><tfoot>' + foot + '</tfoot></table>'
       : '<div class="empty">No open order line matches.<br>Only orders switched on for production are counted here.</div>';
     $('#zprCnt').innerHTML = gs.length + ' row' + (gs.length === 1 ? '' : 's') + ' · <span title="Department, stage, worker and day filters do not apply: a finished set belongs to an order, not to a floor">product, order and search filters apply</span>';
@@ -541,8 +574,130 @@
       var th = e.target.closest('th[data-fsort]');
       if (th) { var k = th.getAttribute('data-fsort'), cur = ST.sort && ST.sort.tab === 'fin' && ST.sort.k === k ? ST.sort.dir : 0; ST.sort = { tab: 'fin', k: k, dir: cur ? -cur : (k === 'name' || k === 'behind' || k === 'pct' ? 1 : -1) }; drawReport(); return; }
       var t = e.target.closest('[data-ftg]'); if (t) { var key = 'fin:' + t.getAttribute('data-ftg'); if (ST.open[key]) delete ST.open[key]; else ST.open[key] = 1; drawReport(); return; }
-      var fs = e.target.closest('[data-fside]'); if (fs) { var q = fs.getAttribute('data-fside').split('|'); location.href = 'production_orders.php?order=' + encodeURIComponent(q[1]); }
+      var fs = e.target.closest('[data-fside]'); if (fs) { e.stopPropagation(); openOrder(+fs.getAttribute('data-fside').split('|')[1]); }
     });
+  }
+  /* ======================= ONE ORDER, IN DETAIL =======================
+     What Order Status was (merged 29 Nov 2026). The order is fetched only when
+     it is opened (?order=ID&json=1, includes/zp_order_detail.php) and kept in
+     memory; everything in the panel is drawn and filtered here. */
+  var ORDC = {}, OPARTS = store('zpr_ord_parts') === '1';
+  function stageCol(name) { var l = String(name).toLowerCase(); return l.indexOf('cut') >= 0 ? '#e9a23b' : (l.indexOf('stitch') >= 0 || l.indexOf('sew') >= 0 || l.indexOf('overlock') >= 0) ? '#3b82d6' : l.indexOf('pack') >= 0 ? '#2f9e58' : '#8b6fd6'; }
+  function pc(d, n) { return n > 0 ? Math.min(100, d / n * 100) : 0; }
+  function pcs(p) { return p.toFixed(p >= 99.95 || p === 0 ? 0 : 1) + '%'; }
+  function pctUl(items) { return items.length ? '<ul>' + items.slice(0, 10).map(function (x) { return '<li><span title="' + esc(x.n) + '">' + esc(x.n) + '</span><b>' + fq(x.a) + ' / ' + fq(x.b) + '</b><i><em style="width:' + pc(x.a, x.b).toFixed(1) + '%"></em></i></li>'; }).join('') + '</ul>' : '<div class="empty">Nothing yet.</div>'; }
+  function csvDownload(name, rows) {
+    var txt = '\ufeff' + rows.map(function (r) { return r.map(csvCell).join(','); }).join('\r\n');
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv;charset=utf-8' }));
+    a.download = String(name).replace(/[^A-Za-z0-9_-]+/g, '_') + '.csv'; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  function openOrder(id) {
+    if (!SIDE || !id) return;
+    SIDE.classList.add('wide');
+    SIDE.innerHTML = '<div class="sh2"><div><h3>Opening the order…</h3></div><button type="button" title="Close (Esc)">✕</button></div><div class="sb2"><div class="skel" style="margin:14px 0"></div><div class="skel" style="width:70%"></div></div>';
+    $('.sh2 button', SIDE).onclick = closeSide; SIDE.classList.add('on'); OV.classList.add('on'); setOrderUrl(id);
+    if (ORDC[id]) return drawOrder(ORDC[id]);
+    fetch(location.pathname + '?json=1&order=' + id, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (o) { if (!o.ok) { $('.sb2', SIDE).innerHTML = '<div class="empty">' + esc(o.error || 'That order was not found.') + '</div>'; return; } ORDC[id] = o; drawOrder(o); })
+      .catch(function () { $('.sb2', SIDE).innerHTML = '<div class="empty">The order could not be opened — check the connection and try again.</div>'; });
+  }
+  function drawOrder(o) {
+    var st = o.stages, anySet = o.lines.some(function (l) { return l.set; }), M = !!o.money;
+    var multi = o.lines.some(function (l) { return Object.keys(l.pp).some(function (k) { return l.pp[k].length > 1; }); });
+    var cs = st.map(function (sg) { var p = pc(sg.done, sg.need);
+      return { id: 'os' + sg.pos, label: sg.name, col: stageCol(sg.name), big: pcs(p), unit: '', foot: fq(sg.done) + ' of ' + fq(sg.need) + ' pieces · ' + fq(Math.max(0, sg.need - sg.done)) + ' left',
+        backT: sg.name + ' — each line', back: pctUl(o.lines.filter(function (l) { return l.st[sg.pos]; }).map(function (l) { return { n: l.product + (l.size ? ' · ' + l.size : ''), a: l.st[sg.pos][1], b: l.st[sg.pos][0] }; })) }; });
+    if (anySet) { var ordSets = 0; o.lines.forEach(function (l) { if (l.set) ordSets += l.ordered; });
+      cs.push({ id: 'oss', label: 'Sets made · exact', col: '#107e3e', big: pcs(pc(o.sets, ordSets)), unit: '', foot: fq(o.sets) + ' of ' + fq(ordSets) + ' sets · overall ' + o.pct.toFixed(1) + '%',
+        backT: 'Sets made — each line', back: pctUl(o.lines.filter(function (l) { return l.set; }).map(function (l) { return { n: l.product + (l.size ? ' · ' + l.size : ''), a: l.sets, b: l.ordered }; })) }); }
+    if (M) { var bySt = {}; o.work.forEach(function (r) { bySt[r.s || '(no stage)'] = (bySt[r.s || '(no stage)'] || 0) + (r.a || 0); });
+      cs.push({ id: 'osw', label: 'Wages so far', col: '#5b6f86', big: f0(o.wages), unit: 'PKR', foot: fq(o.pcs) + ' operation-pieces booked',
+        backT: 'Wages by stage', back: backList(Object.keys(bySt).map(function (k) { return { n: k, v: bySt[k] }; }).sort(function (a, b) { return b.v - a.v; }), f0) }); }
+    /* size × stage */
+    var grid = '<table class="rt" id="osGrid"><thead><tr><th>Product · size</th><th class="num">Ordered</th>' + st.map(function (sg) { return '<th class="num">' + esc(sg.name) + '</th>'; }).join('')
+      + (anySet ? '<th class="num">Sets made</th>' : '') + '<th>Waiting on</th></tr></thead><tbody>'
+      + o.lines.map(function (l) {
+          return '<tr><td><b>' + esc(l.product) + '</b>' + (l.size || l.desc ? '<small class="fsub">' + esc([l.size, l.desc].filter(Boolean).join(' · ')) + '</small>' : '') + '</td><td class="num">' + fq(l.ordered) + '</td>'
+            + st.map(function (sg) { var x = l.st[sg.pos]; if (!x) return '<td class="num" style="color:#c2cbd6">—</td>'; var p = pc(x[1], x[0]);
+                return '<td class="num fst"><div class="fbx"><em style="width:' + p.toFixed(1) + '%;background:' + stageCol(sg.name) + '"></em></div><b>' + pcs(p) + '</b><small>' + fq(x[1]) + ' / ' + fq(x[0]) + '</small>'
+                  + ((l.pp[sg.pos] || []).length > 1 ? (l.pp[sg.pos] || []).map(function (q) { return '<small class="opp' + (q[2] + 0.0001 >= q[1] ? ' ok' : '') + '">' + esc(q[0]) + ' ' + fq(q[2]) + '/' + fq(q[1]) + '</small>'; }).join('') : '') + '</td>'; }).join('')
+            + (anySet ? (l.set ? '<td class="num fst"><div class="fbx"><em style="width:' + pc(l.sets, l.ordered).toFixed(1) + '%;background:#107e3e"></em></div><b>' + pcs(pc(l.sets, l.ordered)) + '</b><small>' + fq(l.sets) + ' / ' + fq(l.ordered) + ' sets</small></td>' : '<td class="num" style="color:#c2cbd6" title="One-part product: finished at its last stage">—</td>') : '')
+            + '<td style="font-size:12px">' + (l.behind ? '<span style="color:#9a5710">' + esc(l.behind) + '</span>' : (l.pct >= 99.95 ? stPill('done') : '<span style="color:#c2cbd6">—</span>'))
+            + l.over.map(function (x) { return '<small class="fsub" style="color:#7c48c4" title="More than this line needs — cutting is open, so this is information. Extra parts stay in the pool for Make Sets.">Extra: ' + esc(x[0]) + ' +' + fq(x[1]) + '</small>'; }).join('') + '</td></tr>';
+        }).join('') + '</tbody><tfoot><tr><td>Total</td><td class="num">' + fq(o.ordered) + '</td>'
+      + st.map(function (sg) { return '<td class="num">' + pcs(pc(sg.done, sg.need)) + '<small class="fsub" style="text-align:right">' + fq(sg.done) + ' / ' + fq(sg.need) + '</small></td>'; }).join('')
+      + (anySet ? '<td class="num">' + fq(o.sets) + '<small class="fsub" style="text-align:right">sets made</small></td>' : '') + '<td></td></tr></tfoot></table>';
+    /* day by day */
+    var dmap = {}; o.days.forEach(function (d) { dmap[d.d] = d; });
+    var span = []; if (o.days.length) { var a0 = dt(o.days[0].d), a1 = dt(o.days[o.days.length - 1].d); for (var t = new Date(a0); t <= a1 && span.length < 160; t.setDate(t.getDate() + 1)) span.push(t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2)); }
+    var dmax = 1; o.days.forEach(function (d) { var x = 0; for (var k in d.st) x += d.st[k]; dmax = Math.max(dmax, x); });
+    var names = st.map(function (sg) { return sg.name; });
+    var chart = span.length ? '<div class="ochart">' + span.map(function (d) { var v = (dmap[d] || {}).st || {};
+        return '<div class="c" title="' + esc(fd(d, true)) + names.map(function (n) { return v[n] ? ' · ' + n + ' ' + fq(v[n]) : ''; }).join('') + '">' + names.map(function (n) { return v[n] ? '<i style="height:' + (v[n] / dmax * 100).toFixed(2) + '%;background:' + stageCol(n) + '"></i>' : ''; }).join('') + '</div>'; }).join('')
+      + '</div><div class="sparkx" style="display:flex;justify-content:space-between;font-size:11px;color:#8396ab;margin:4px 0 10px"><span>' + fd(span[0]) + '</span><span>' + o.days.length + ' day(s) worked of ' + span.length + '</span><span>' + fd(span[span.length - 1]) + '</span></div>' : '';
+    var days = o.days.length ? '<table class="rt" id="osDays"><thead><tr><th>Date</th>' + names.map(function (n) { return '<th class="num">' + esc(n) + '</th>'; }).join('') + (M ? '<th class="num">Wages</th>' : '') + '</tr></thead><tbody>'
+      + o.days.slice().reverse().map(function (d) { return '<tr><td>' + esc(fd(d.d, true)) + ' ' + d.d.slice(0, 4) + '</td>' + names.map(function (n) { return '<td class="num">' + (d.st[n] ? fq(d.st[n]) : '<span style="color:#c2cbd6">—</span>') + '</td>'; }).join('') + (M ? '<td class="num">' + f0(d.w) + '</td>' : '') + '</tr>'; }).join('') + '</tbody></table>'
+      : '<div class="empty">Nothing booked on this order yet.</div>';
+    var sec = function (id, title, sub, tools, body, shut) { return '<div class="sec' + (shut ? ' closed' : '') + '" data-osec="' + id + '"><div class="sh"><span class="chev">▾</span><h2>' + title + '</h2><span class="s2">' + sub + '</span><div class="tools">' + tools + '</div></div><div class="fold"><div><div class="sb">' + body + '</div></div></div></div>'; };
+    SIDE.innerHTML = '<div class="sh2"><div><h3>' + esc(o.pi) + ' · ' + esc(o.cust || 'no customer') + ' ' + stPill(o.status) + '</h3><div class="s">' + o.lines.length + ' line' + (o.lines.length === 1 ? '' : 's') + ' · ' + fq(o.ordered) + ' ordered · '
+        + (o.first ? 'worked ' + esc(fd(o.first) + ' – ' + fd(o.last)) + ' ' + o.last.slice(0, 4) : 'nothing booked yet') + ' · whole order, every date</div></div>'
+        + '<div class="hb2">' + (o.rates ? '<a class="btn sm" href="production_order_rates.php?order=' + o.id + '">Order rates</a>' : '') + '<button type="button" class="x" title="Close (Esc)">✕</button></div></div>'
+      + '<div class="sb2"><div class="cards">' + cs.map(card).join('') + '</div>'
+      + sec('grid', 'Size × stage', 'pieces through every operation / pieces needed', (multi ? '<label class="osw"><input type="checkbox" id="osParts"' + (OPARTS ? ' checked' : '') + '> Show parts</label>' : '') + '<button type="button" class="btn sm" data-ocsv="osGrid">⇩ Excel</button>', '<div class="tw" style="max-height:none;border-top:0"><div class="' + (OPARTS ? '' : 'noparts') + '" id="osGridW">' + grid + '</div></div>'
+        + '<p class="note" style="margin:8px 2px 0">Each stage cell adds up all the parts of the line (a duvet set = its pillows + its cover)' + (multi ? '; Show parts lists each part on its own, green when done' : '') + '. <b>Waiting on</b> names the part furthest behind at the earliest stage still open. A set line is done only when its sets are made. Cutting is open — anything beyond the plan shows as Extra.</p>')
+      + sec('work', 'Work summary', 'every booking on this order, added up' + (M ? ', with the rate paid' : ''), o.work.length ? '<button type="button" class="btn sm" id="wsCsv">⇩ Excel</button>' : '',
+          o.work.length ? '<div class="wsbar"><span class="seg" id="wsBy"><button type="button" data-by="p,t,o,w" class="on">Product › Part › Operation › Worker</button><button type="button" data-by="w,p,t,o">Worker › Part › Operation</button><button type="button" data-by="s,o,w">Stage › Operation › Worker</button><button type="button" data-by="d,w,o">Date › Worker › Operation</button></span>'
+            + '<select id="wsStage"><option value="">Stage: all</option>' + Object.keys(o.work.reduce(function (a, r) { if (r.s) a[r.s] = 1; return a; }, {})).map(function (s2) { return '<option>' + esc(s2) + '</option>'; }).join('') + '</select>'
+            + '<input type="search" id="wsQ" placeholder="Search worker, part, operation…"><button type="button" class="btn sm" id="wsAll">Open all</button></div>'
+            + '<div class="tw" style="max-height:520px"><table class="rt" id="wsT"><thead><tr><th>Group</th><th class="num" title="Pieces booked. A part row adds up every operation, so it counts operation-pieces.">Qty done</th>' + (M ? '<th class="num">Rate</th><th class="num">Wages</th>' : '') + '<th class="num" title="What this operation needs on the whole order, and what is still left — on operation rows">Planned · left</th><th class="num">Workers</th><th class="num">Days</th></tr></thead><tbody id="wsB"></tbody><tfoot id="wsF"></tfoot></table></div>'
+          : '<div class="empty">Nothing booked on this order yet.</div>', true)
+      + sec('days', 'Day by day', names.map(function (n) { return '<i class="lgd" style="background:' + stageCol(n) + '"></i>' + esc(n); }).join(' '), o.days.length ? '<button type="button" class="btn sm" data-ocsv="osDays">⇩ Excel</button>' : '', chart + '<div class="tw" style="max-height:360px;border-top:0">' + days + '</div>', true)
+      + '</div>';
+    $('.sh2 .x', SIDE).onclick = closeSide;
+    var pcx = $('#osParts', SIDE); if (pcx) pcx.onchange = function () { OPARTS = pcx.checked; store('zpr_ord_parts', OPARTS ? '1' : '0'); $('#osGridW', SIDE).className = OPARTS ? '' : 'noparts'; };
+    $$('[data-ocsv]', SIDE).forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); var t = $('#' + b.getAttribute('data-ocsv'), SIDE);
+      csvDownload(o.pi + '_' + (b.getAttribute('data-ocsv') === 'osGrid' ? 'size_stage' : 'day_by_day'), $$('tr', t).map(function (tr) { return Array.prototype.map.call(tr.children, function (td) { return td.innerText.replace(/\s+/g, ' ').trim(); }); })); }; });
+    if (o.work.length) workSummary(o);
+  }
+  /* WORK SUMMARY — the rows arrive grouped by day, worker, operation and rate;
+     every other grouping is added up here. PLANNED · LEFT is the operation's
+     balance for the WHOLE order, so it never comes from the filtered rows. */
+  function workSummary(o) {
+    var Wr = o.work, PLAN = o.plan, M = !!o.money, B = $('#wsB', SIDE), LBL = { p: 'Product', t: 'Part', o: 'Operation', w: 'Worker', s: 'Stage', d: 'Date' };
+    var by = (store('zo_ws_by') || 'p,t,o,w').split(','), open = {}, q = '', stg = '';
+    var val = function (r, k) { return k === 'd' ? r.d : r[k] || '—'; }, show = function (k, x) { return k === 'd' ? fd(x, true) + ' ' + x.slice(0, 4) : x; };
+    var OPDONE = {}; Wr.forEach(function (r) { var k = (r.t + '|' + r.o + '|' + r.s).toLowerCase(); OPDONE[k] = (OPDONE[k] || 0) + r.q; });
+    function rows() { var w = q.toLowerCase().split(/\s+/).filter(Boolean);
+      return Wr.filter(function (r) { if (stg && r.s !== stg) return false; var h = (r.w + ' ' + r.p + ' ' + r.t + ' ' + r.o + ' ' + r.s).toLowerCase(); return w.every(function (x) { return h.indexOf(x) >= 0; }); }); }
+    function agg(list) { var a = { q: 0, a: 0, n: 0, rmin: Infinity, rmax: -Infinity, w: {}, d: {} };
+      list.forEach(function (r) { a.q += r.q; a.n += r.n; a.w[r.w] = 1; a.d[r.d] = 1; if (M) { a.a += r.a; a.rmin = Math.min(a.rmin, r.r); a.rmax = Math.max(a.rmax, r.r); } }); return a; }
+    function plan(r) { var need = PLAN[(r.t + '|' + r.s).toLowerCase()]; if (!need) return '';
+      var done = OPDONE[(r.t + '|' + r.o + '|' + r.s).toLowerCase()] || 0, left = need - done;
+      return fq(need) + ' · <span style="color:' + (left <= 0.0001 ? '#107e3e' : '#9a5710') + ';font-weight:600">' + (left <= 0.0001 ? (left < -0.0001 ? 'extra ' + fq(-left) : 'done') : fq(left) + ' left') + '</span><span class="mini" style="width:' + Math.round(pc(done, need) * 0.5) + 'px"></span>'; }
+    function grp(list, k) { var g = {}, order = []; list.forEach(function (r) { var x = val(r, k); if (!g[x]) { g[x] = []; order.push(x); } g[x].push(r); });
+      if (k === 'd') order.sort().reverse(); else order.sort(function (x, y) { return String(x).localeCompare(String(y)); }); return order.map(function (x) { return [x, g[x]]; }); }
+    function draw() {
+      var html = [], list = rows();
+      (function walk(l, lvl, path) { grp(l, by[lvl]).forEach(function (e) {
+        var key = path + '\u0001' + e[0], a = agg(e[1]), leaf = lvl === by.length - 1, isOpen = !!open[key];
+        html.push('<tr class="' + (lvl ? 'g' + Math.min(lvl, 2) : '') + '" data-k="' + esc(key) + '"' + (leaf ? '' : ' style="cursor:pointer"') + '><td style="padding-left:' + (10 + lvl * 18) + 'px">' + (leaf ? '<span class="sp0"></span>' : '<button type="button" class="tg' + (isOpen ? ' open' : '') + '">▸</button>') + esc(show(by[lvl], e[0])) + ' <small style="color:#8396ab">' + LBL[by[lvl]] + '</small></td>'
+          + '<td class="num">' + fq(a.q) + '</td>' + (M ? '<td class="num">' + (a.rmin === a.rmax ? fm(a.rmin) : fm(a.rmin) + '–' + fm(a.rmax)) + '</td><td class="num">' + fm(a.a) + '</td>' : '')
+          + '<td class="num">' + (by[lvl] === 'o' ? plan(e[1][0]) : '') + '</td><td class="num">' + Object.keys(a.w).length + '</td><td class="num">' + Object.keys(a.d).length + '</td></tr>');
+        if (!leaf && isOpen) walk(e[1], lvl + 1, key); }); })(list, 0, '');
+      B.innerHTML = html.join('') || '<tr><td colspan="7" class="empty">Nothing matches.</td></tr>';
+      var a = agg(list);
+      $('#wsF', SIDE).innerHTML = list.length ? '<tr><td>Total · ' + a.n + ' booking' + (a.n === 1 ? '' : 's') + '</td><td class="num">' + fq(a.q) + '</td>' + (M ? '<td></td><td class="num">' + fm(a.a) + '</td>' : '') + '<td></td><td class="num">' + Object.keys(a.w).length + '</td><td class="num">' + Object.keys(a.d).length + '</td></tr>' : '';
+    }
+    B.onclick = function (e) { var tr = e.target.closest('tr[data-k]'); if (!tr || !tr.querySelector('.tg')) return; var k = tr.getAttribute('data-k'); open[k] = !open[k]; draw(); };
+    $$('#wsBy button', SIDE).forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-by') === by.join(',')); b.onclick = function () { by = b.getAttribute('data-by').split(','); store('zo_ws_by', by.join(',')); open = {}; $$('#wsBy button', SIDE).forEach(function (x) { x.classList.toggle('on', x === b); }); draw(); }; });
+    $('#wsStage', SIDE).onchange = function () { stg = this.value; draw(); };
+    $('#wsQ', SIDE).oninput = function () { q = this.value; draw(); };
+    $('#wsAll', SIDE).onclick = function () { if (Object.keys(open).length) { open = {}; this.textContent = 'Open all'; draw(); return; }
+      (function mark(l, lvl, path) { if (lvl >= by.length - 1) return; grp(l, by[lvl]).forEach(function (e) { var k = path + '\u0001' + e[0]; open[k] = true; mark(e[1], lvl + 1, k); }); })(rows(), 0, ''); this.textContent = 'Close all'; draw(); };
+    $('#wsCsv', SIDE).onclick = function (e) { e.stopPropagation();
+      csvDownload(o.pi + '_work_summary', [['Date', 'Worker', 'Product', 'Part', 'Operation', 'Stage', 'Qty', 'Bookings'].concat(M ? ['Rate', 'Wages'] : [])].concat(rows().map(function (r) { return [r.d, r.w, r.p, r.t, r.o, r.s, r.q, r.n].concat(M ? [r.r, r.a] : []); }))); };
+    draw();
   }
   var ECOLS = [['date', 'Date'], ['worker', 'Worker'], ['code', 'Code'], ['dept', 'Department'], ['order', 'Order'], ['product', 'Product'], ['size', 'Size'], ['part', 'Part'], ['op', 'Operation'], ['stage', 'Stage'], ['q', 'Qty', 1]]
     .concat(MONEY ? [['rate', 'Rate', 1], ['a', 'Amount', 1]] : []).concat([['user', 'Entered by'], ['status', 'Status'], ['why', 'Reason']]);
@@ -697,6 +852,8 @@
       else if (V.drill) TBL.list.forEach(function (x) { if (x.g.n) ST.open[TBL.tab + ':0:' + x.g.k + ':'] = 1; });
       drawReport();
     };
+    if (D.finGroup) { FING = D.finGroup; $$('[data-fg]').forEach(function (x) { x.classList.toggle('on', x.getAttribute('data-fg') === FING); }); if (!/(^|&)t=/.test(location.hash.slice(1))) ST.tab = 'fin'; }
+    if (D.openOrder) setTimeout(function () { openOrder(D.openOrder); }, 0);
     $('#zprStatS').value = ST.status; $('#zprStatS').onchange = function () { ST.status = this.value; ST.page = 1; refresh(); };
     var cb = $('#zprColsB'), cp = $('#zprColsP');
     cb.onclick = function (e) { e.stopPropagation(); cp.hidden = !cp.hidden; };

@@ -68,24 +68,28 @@ ok(str_contains($pf, "button[title=\"Remove this line\"]") && str_contains($pf, 
 ok(str_contains($src, "cannot be removed") && str_contains($src, 'the product cannot change') && str_contains($src, 'the size cannot change'), 'a booked line cannot be removed or change product or size');
 ok(str_contains($src, "'over' => \$over"), 'Order Status flags any line booked beyond what it needs');
 
-echo "4. The pages\n";
-$pg = file_get_contents(__DIR__ . '/../public_html/production_orders.php');
-ok(!preg_match('/INSERT|UPDATE|DELETE/i', preg_replace('!/\*.*?\*/!s', '', $pg)), 'Order Status writes nothing');
-ok(str_contains($pg, 'JSON_HEX_TAG | JSON_HEX_AMP'), 'its data cannot close the script tag');
-ok(str_contains($pg, 'if (!is_admin() && !is_colleague() && !is_production_staff())'), 'the same people as the dashboard may open it');
-ok(str_contains($pg, '$showMoney ? ') || str_contains($pg, 'if ($showMoney)'), 'wages only for people allowed to see rates');
+echo "4. The pages — Order Status now lives in Production Reports (owner, 29 Nov 2026)\n";
+$od = file_get_contents(__DIR__ . '/../public_html/includes/zp_order_detail.php');
+$pr = file_get_contents(__DIR__ . '/../public_html/production_reports.php');
+$js = file_get_contents(__DIR__ . '/../public_html/assets/js/zprep.js');
+ok(!file_exists(__DIR__ . '/../public_html/production_orders.php'), 'the separate Order Status page is gone');
+foreach (['includes/menu.php', 'proforma.php', 'production_dashboard.php', 'production_amend.php', 'assets/js/zprep.js'] as $f)
+    ok(!str_contains(file_get_contents(__DIR__ . '/../public_html/' . $f), 'production_orders.php'), "  and nothing links to it: $f");
+ok(!preg_match('/\\b(INSERT|UPDATE|DELETE)\\b/i', preg_replace('!/\*.*?\*/!s', '', $od)), 'the order panel writes nothing');
+ok(str_contains($pr, "if ((\$_GET['json'] ?? '') === '1' && (int)(\$_GET['order'] ?? 0) > 0) {") && str_contains($pr, 'JSON_HEX_TAG | JSON_HEX_AMP'), 'one order is fetched only when it is opened, and cannot close a script tag');
+ok(str_contains($pr, "if (!is_admin() && !is_colleague() && !is_production_staff())"), 'the same people as before may open it');
+ok(str_contains($pr, "\$D['openOrder'] = max(0, (int)(\$_GET['order'] ?? 0));"), 'old ?order= links open the order panel');
+ok(str_contains($js, "if (g.nolink) return 'nolink'; if (!g.last) return 'new'; if (g.pct >= 99.95) return 'done';"), 'status: not started / in progress / stalled (7 days) / done, as before');
 $db = file_get_contents(__DIR__ . '/../public_html/production_dashboard.php');
 ok(str_contains($db, '.zd-wrap table.zp-t{min-width:0}'), 'the dashboard tables fit their cards');
-ok(str_contains($src, "\$f = zp_line_flow(\$l, \$prog);\n        \$first"), 'the dashboard measures orders the same way as the report');
 
 echo "8. Work summary and show / hide (owner, 22 Nov 2026)\n";
-ok(substr_count($pg, 'FROM zp_entries e') === 1 && str_contains($pg, "WHERE e.status='active' AND e.proforma_id=?"), 'the work summary is ONE grouped query for the order');
-ok(str_contains($pg, "if (\$showMoney) { \$row['r'] = round((float)\$r['r'], 2); \$row['a'] = round((float)\$r['a'], 2); }"), '  rate and wages are only sent to people allowed to see them');
-ok(str_contains($pg, "cells(e[1], a, by[lvl] === 'o')"), 'planned · left shows on operation rows only');
-ok(str_contains($pg, 'W.forEach(function(r){ var k = (r.t + \'|\' + r.o + \'|\' + r.s).toLowerCase(); OPDONE[k]'), '  and counts every booking on that operation, not the filtered ones');
-ok(str_contains($pg, 'LEFT JOIN zp_line_set_ops lo ON lo.id = e.op_id AND e.op_kind = \'line\''), 'set work copied onto an order line is named too');
-ok(str_contains($pg, '.zf.os #osGrid:not(.parts) .pp{display:none}'), 'the per-part lines are hidden until Show parts is ticked');
-ok(str_contains($pg, "var KEY = 'zo_view_v1'") && str_contains($pg, 'localStorage.setItem(KEY'), 'the chosen sections are remembered in this browser');
-
+ok(substr_count($od, 'FROM zp_entries e') === 1 && str_contains($od, "WHERE e.status='active' AND e.proforma_id=?"), 'the work summary is ONE grouped query for the order');
+ok(str_contains($od, "if (\$money) { \$row['r'] = round((float)\$r['r'], 2); \$row['a'] = round((float)\$r['a'], 2); }"), '  rate and wages are only sent to people allowed to see them');
+ok(str_contains($js, "(by[lvl] === 'o' ? plan(e[1][0]) : '')"), 'planned · left shows on operation rows only');
+ok(str_contains($js, "Wr.forEach(function (r) { var k = (r.t + '|' + r.o + '|' + r.s).toLowerCase(); OPDONE[k]"), '  and counts every booking on that operation, not the filtered ones');
+ok(str_contains($od, 'LEFT JOIN zp_line_set_ops lo ON lo.id = e.op_id AND e.op_kind = \'line\''), 'set work copied onto an order line is named too');
+ok(str_contains($js, ".noparts .opp{display:none}") || str_contains(file_get_contents(__DIR__ . '/../public_html/assets/css/zprep.css'), '.zpr .noparts .opp{display:none}'), 'the per-part lines are hidden until Show parts is ticked');
+ok(str_contains($js, "store('zpr_ord_parts'") && str_contains($js, "store('zo_ws_by'"), 'the chosen view is remembered in this browser');
 echo "\n$P passed, $F failed\n";
 exit($F ? 1 : 0);

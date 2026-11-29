@@ -36,6 +36,7 @@ if (!is_admin() && !is_colleague() && !is_production_staff()) {
 require_once __DIR__ . '/includes/zprod.php';
 require_once __DIR__ . '/includes/zp_report.php';
 require_once __DIR__ . '/includes/zp_staff.php';   // a Production Staff login may be limited to its floors
+require_once __DIR__ . '/includes/zp_order_detail.php';   // one order in detail — what Order Status was (29 Nov 2026)
 zp_ensure_schema();
 zps_ensure();
 $FLOORS = zps_depts();
@@ -46,6 +47,14 @@ header('Expires: 0');
 
 $showMoney = can_see_rates();
 [$from, $to] = zp_range($_GET['from'] ?? null, $_GET['to'] ?? null);
+
+/* ONE ORDER IN DETAIL, asked for only when somebody opens it. */
+if (($_GET['json'] ?? '') === '1' && (int)($_GET['order'] ?? 0) > 0) {
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(zpo_detail((int)$_GET['order'], $showMoney), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
+}
 
 /* ANOTHER PERIOD WITHOUT RELOADING THE PAGE: the page's script asks for
    ?json=1 and gets only that period's rows — no menu, no page, no order
@@ -74,12 +83,17 @@ $D = zpr_dataset($from, $to, $showMoney, $FLOORS);
 $D['page'] = 'rep';
 $D['tab']  = $tab;
 $D['fin']  = zpr_finished();   // whole products: the Finished products tab
+$D['meta'] = zpo_order_meta(); // status and last day worked, per order (Finished products › By order)
+$D['today'] = date('Y-m-d');
+$D['openOrder'] = max(0, (int)($_GET['order'] ?? 0));     // ?order=ID opens that order's panel (old Order Status links)
+$D['finGroup']  = in_array($_GET['g'] ?? '', ['line', 'prod', 'ord'], true) ? (string)$_GET['g'] : '';
+if ($D['openOrder'] && !isset($_GET['r'])) $D['finGroup'] = $D['finGroup'] ?: 'ord';
 $D['prev'] = zpr_previous($from, $to, $FLOORS);
 if (!$showMoney) $D['prev']['amt'] = 0;
 
 echo $pageHead;
 ?>
-<link rel="stylesheet" href="assets/css/zprep.css?v=3">
+<link rel="stylesheet" href="assets/css/zprep.css?v=4">
 <style>
 .zr-wrap .tabs{background:#fff;border:1px solid var(--line);border-bottom:0;border-radius:10px 10px 0 0}
 .zr-wrap .rbox{background:#fff;border:1px solid var(--line);border-radius:0 0 10px 10px;margin-bottom:12px;box-shadow:0 1px 2px rgba(29,45,62,.04)}
@@ -124,5 +138,5 @@ echo $pageHead;
 </div>
 </div><?php /* closes .zskin */ ?>
 <script>window.ZPR_DATA = <?= zpr_json($D) ?>;</script>
-<script src="assets/js/zprep.js?v=3"></script>
+<script src="assets/js/zprep.js?v=4"></script>
 <?php page_footer(); ?>

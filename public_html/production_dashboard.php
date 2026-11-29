@@ -73,7 +73,7 @@ $D['orders'] = array_map(fn($o) => [
 
 echo $pageHead;
 ?>
-<link rel="stylesheet" href="assets/css/zprep.css?v=3">
+<link rel="stylesheet" href="assets/css/zprep.css?v=4">
 <style>
 /* the dashboard tables fit their cards (app.css gives every table min-width:980px) */
 .zd-wrap table.zp-t{min-width:0}
@@ -82,7 +82,7 @@ echo $pageHead;
 <div class="zskin">
 <div class="zpr zd-wrap" id="zpr">
   <?php zpr_head('Production Dashboard', 'dash', $from, $to, [
-      ['production_reports.php', 'Reports', true], ['production_orders.php', 'Order status', false]]); ?>
+      ['production_reports.php', 'Reports', true], ['production_reports.php?r=fin&g=ord', 'Order status', false]]); ?>
 
   <?php if ($D['err']): ?><div class="warnbox"><?= e($D['err']) ?></div><?php endif; ?>
   <?php if ($D['cut']): ?><div class="warnbox">This period has more than 120,000 entries — only the first 120,000 are shown. Choose a shorter period.</div><?php endif; ?>
@@ -103,7 +103,7 @@ echo $pageHead;
   <div class="grid2">
     <div class="sec" id="secOrd">
       <div class="sh"><span class="chev">▾</span><h2>Furthest behind</h2><span class="s2">open order lines, worst first</span>
-        <div class="tools"><a class="btn sm" href="production_orders.php">All orders →</a></div></div>
+        <div class="tools"><a class="btn sm" href="production_reports.php?r=fin&amp;g=ord">All orders →</a></div></div>
       <div class="fold"><div><div class="sb" id="dOrd"></div></div></div>
     </div>
     <div class="sec" id="secDept">
@@ -136,5 +136,5 @@ echo $pageHead;
 </div>
 </div><?php /* closes .zskin */ ?>
 <script>window.ZPR_DATA = <?= zpr_json($D) ?>;</script>
-<script src="assets/js/zprep.js?v=3"></script>
+<script src="assets/js/zprep.js?v=4"></script>
 <?php page_footer(); ?>
