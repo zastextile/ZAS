@@ -1088,10 +1088,13 @@ table.zp-t tbody tr:hover{background:#fafcff}
     if ((w.mem || []).length > 1 || w.nop > 1) {
       h += '<table class="pv-t2"><tr><th>Size</th>' + (w.nop > 1 ? '<th>Operation</th>' : '') + '<th class="n">Need</th><th class="n">Left</th><th style="width:60px">Made</th></tr>'
         + w.mem.map(function(x){ var nd = +x[3] || 0, lf = Math.max(0, +x[2] || 0), p = nd > 0 ? Math.min(100, (nd - lf) / nd * 100) : 0;
-            return '<tr><td><span class="pv-sz">' + esc((w.msz || {})[x[0]] || '—') + '</span></td>' + (w.nop > 1 ? '<td>' + esc((w.mop || {})[x[1]] || '') + '</td>' : '')
-              + '<td class="n">' + qn(nd) + '</td><td class="n"><b>' + qn(lf) + '</b></td><td><div class="mb"><i style="width:' + p + '%"></i></div></td></tr>'; }).join('')
+            /* TWO LINES WITH THE SAME SIZE ARE TOLD APART by their description, and a line booked
+               past its need says so (owner, 29 Nov 2026: two "MIX" rows, one 1,312 over) */
+            var sz = (w.msz || {})[x[0]] || '—', ds = (w.mds || {})[x[0]] || '', made = (w.mmd || {})[x[0] + ':' + x[1]], ex = made != null ? made - nd : 0;
+            return '<tr><td><span class="pv-sz">' + esc(sz) + '</span>' + (ds ? ' <small style="color:#5a6b82">' + esc(ds) + '</small>' : '') + '</td>' + (w.nop > 1 ? '<td>' + esc((w.mop || {})[x[1]] || '') + '</td>' : '')
+              + '<td class="n">' + qn(nd) + '</td><td class="n"><b>' + qn(lf) + '</b>' + (ex > 0.0001 ? '<div style="color:#7c48c4;font-size:10.5px;font-weight:700" title="booked past what this line needs — Correct entries can move it to the line that is short">+' + qn(ex) + ' extra</div>' : '') + '</td><td><div class="mb"><i style="width:' + p + '%"></i></div></td></tr>'; }).join('')
         + '</table>';
-      if (w.nsz > 1) h += '<div class="pv-ft">A quantity typed here is shared across the sizes by their ordered %.</div>';
+      if (w.nsz > 1) h += '<div class="pv-ft">A quantity typed here fills the lines that still need pieces first (by their ordered %); extra cutting is shared only when every line has what it needs.</div>';
     }
     if (MONEY && left > 0) h += '<div class="pv-g" style="margin-top:8px"><span>Left to earn</span><b>PKR ' + n2(left * w.rate) + '</b></div>';
     if (w.open) h += '<div class="pv-note">Cutting is open: you may cut more than the order needs — the extra is shown as information.</div>';
@@ -1612,18 +1615,8 @@ table.zp-t tbody tr:hover{background:#fafcff}
   function zeAlloc(mem, qty, open, taken){
     var unit = Math.abs(qty - Math.round(qty)) < 0.00001 ? 1 : 0.01, rem = Math.round(qty / unit), out = {}, groups = [], gk = {};
     mem.forEach(function(m){ if (gk[m[1]] == null) { gk[m[1]] = groups.length; groups.push([]); } groups[gk[m[1]]].push(m); });
-    groups.forEach(function(ms, gi){
-      if (rem <= 0) return;
-      var caps = {}, w = {}, plan = 0, room = 0;
-      ms.forEach(function(m){
-        var k = m[0] + ':' + m[1], free = Math.max(0, m[2] - (taken[k] || 0));
-        caps[k] = open ? Infinity : Math.floor(free / unit + 0.00001);
-        w[k] = Math.max(0, +m[3] || 0);
-        plan += Math.floor(free / unit + 0.00001);
-        if (!open) room += caps[k];
-      });
-      if (open) room = gi === groups.length - 1 ? rem : plan;
-      var give = Math.min(rem, room), left = give, act = Object.keys(caps).filter(function(k){ return caps[k] > 0; });
+    function spread(caps, w, left){
+      var act = Object.keys(caps).filter(function(k){ return caps[k] > 0; });
       while (left > 0 && act.length) {
         var W = 0; act.forEach(function(k){ W += w[k]; });
         var share = {}, base = {}, sum = 0;
@@ -1639,6 +1632,22 @@ table.zp-t tbody tr:hover{background:#fafcff}
         if (next.length === act.length && sum === 0) break;
         act = next;
       }
+      return left;
+    }
+    groups.forEach(function(ms, gi){
+      if (rem <= 0) return;
+      var free = {}, w = {}, plan = 0;
+      ms.forEach(function(m){
+        var k = m[0] + ':' + m[1];
+        free[k] = Math.floor(Math.max(0, m[2] - (taken[k] || 0)) / unit + 0.00001);
+        w[k] = Math.max(0, +m[3] || 0);
+        plan += free[k];
+      });
+      var room = open ? (gi === groups.length - 1 ? rem : plan) : plan;
+      var give = Math.min(rem, room);
+      /* lines that still need pieces fill first; extra only once every line has what it needs (29 Nov 2026) */
+      var caps = Object.assign({}, free), left = spread(caps, w, give);
+      if (open && left > 0) { caps = {}; Object.keys(free).forEach(function(k){ caps[k] = Infinity; }); left = spread(caps, w, left); }
       rem -= (give - left);
     });
     Object.keys(out).forEach(function(k){ out[k] = Math.round(out[k] * unit * 100) / 100; });

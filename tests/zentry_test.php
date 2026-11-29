@@ -79,9 +79,9 @@ $peCode = preg_replace('!/\*.*?\*/!s', ' ', $pe);
    both through zp_book(), and nothing on the page writes an entry itself. */
 /* the Edit lives in includes/zp_correct.php since 22 Nov 2026, shared with Correct an Entry */
 $zc = preg_replace('!/\*.*?\*/!s', ' ', file_get_contents(__DIR__ . '/../public_html/includes/zp_correct.php'));
-ok(substr_count($peCode, 'zp_book(') === 1 && substr_count($zc, 'zp_book(') === 1
+ok(substr_count($peCode, 'zp_book(') === 1 && substr_count($zc, 'zp_book(') === 2
    && !preg_match('/INSERT\s+INTO\s+zp_entries/i', $peCode . $zc),
-   'every booking goes through zp_book (the sheet here, Edit in the shared helper), got ' . substr_count($peCode, 'zp_book(') . '+' . substr_count($zc, 'zp_book('));
+   'every booking goes through zp_book (the sheet here; Edit and Move in the shared helper), got ' . substr_count($peCode, 'zp_book(') . '+' . substr_count($zc, 'zp_book('));
 $book = lift($zp, 'zp_book');
 ok(str_contains($book, 'zp_remaining('), 'the server re-checks what is left');
 ok(!str_contains($book, "\$r['rate']"), 'and never takes a rate from the browser');

@@ -5358,6 +5358,8 @@ function zp_work_index(): array {
                        split a booking across sizes (owner: "qty % same as ordered %") */
                     'need' => round(max(0.0, $lim !== null ? min($lim, zp_pieces_needed($l, $partId)) : zp_pieces_needed($l, $partId)), 2),
                     'open' => $isCut ? 1 : 0,
+                    /* booked so far on this line — so the preview can say "+1,312 extra" (29 Nov 2026) */
+                    'made' => round((float)($prog['op'][(int)$l['item_id']][$partId][$opId] ?? 0), 2),
                     'hay'  => mb_strtolower(trim(implode(' ', [
                                   $l['pi_no'], $l['customer_name'] ?? '', $l['product_name'],
                                   $l['size'] ?? '', $p['part_name'], $o['operation_name'], $stage,

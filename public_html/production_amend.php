@@ -53,6 +53,18 @@ $canRate = $showMoney && is_admin();      // the wage rate itself is corrected b
    quantities go first, later stages first; then the rest, earlier stages
    first — so cutting can come down after the stitching on it, and go up
    before the stitching that needs it. */
+/* MOVE PIECES TO ANOTHER LINE OF THE SAME ORDER (29 Nov 2026) — see
+   ze_move_between_lines() in includes/zp_correct.php. One request, JSON. */
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'move_line') {
+    verify_csrf();
+    header('Content-Type: application/json; charset=utf-8');
+    $r = ze_move_between_lines((int)($_POST['from'] ?? 0), (int)($_POST['to'] ?? 0), (int)($_POST['op'] ?? 0),
+                               (float)str_replace(',', '', (string)($_POST['qty'] ?? 0)), (string)($_POST['reason'] ?? ''), $userId);
+    if ($r['ok']) $_SESSION['zp_msg'] = $r['msg'];
+    echo json_encode($r);
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_grid') {
     verify_csrf();
     header('Content-Type: application/json; charset=utf-8');
@@ -125,6 +137,8 @@ $msg = $_SESSION['zp_msg'] ?? ''; $err = $_SESSION['zp_err'] ?? '';
 unset($_SESSION['zp_msg'], $_SESSION['zp_err']);
 
 $lines  = ze_entries_more(zp_entries(['from' => $from, 'to' => $to], 4000));
+$MOPT   = ze_move_options();            // orders with two or more lines of one product — for Move
+$MOVES  = ze_move_suggestions($MOPT);   // pieces that look booked on the wrong line
 $groups = ze_group_today($lines, true);
 $PAYT   = ze_pay_types();
 $wsMap  = zp_worker_stage_map();
@@ -249,6 +263,24 @@ page_header('Correct Entries');
 .ca-dlg .btns{display:flex;justify-content:flex-end;gap:8px}
 @media(max-width:760px){.zf.ca .zf-kpis{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}.zf.ca .zf-kpi b{font-size:16px}}
 </style>
+<style>
+.zf .mvbox{background:#fffaf0;border:1px solid #f1d29b;border-left:4px solid #e9a23b;border-radius:6px;padding:10px 12px;margin:0 0 10px}
+.zf .mvh{font-size:12.5px;color:#7a4a05;margin-bottom:6px}
+.zf .mvr{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-top:1px solid #f6e4c2;flex-wrap:wrap}
+.zf .mvt{font-size:12.5px;color:#1d2d3e}.zf .mvl{font-size:12px;color:#5a6b82}
+.zf .mvst{font-size:11px;background:#fff4e2;color:#9a5710;border-radius:8px;padding:0 6px}
+.mvov{position:fixed;inset:0;background:rgba(15,25,38,.4);z-index:90}
+.mvdlg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(720px,94vw);max-height:92vh;overflow:auto;background:#fff;border-radius:10px;box-shadow:0 24px 60px -12px rgba(0,0,0,.45);z-index:91;padding:16px 18px}
+.mvdlg h3{margin:0 0 4px;font-size:17px}
+.mvdlg .mvsub{margin:0 0 12px;font-size:12px;color:#5a6b82}
+.mvdlg .mvg{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mvdlg .mvg label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#5a6b82;font-weight:600}
+.mvdlg .mvg .zf-in,.zskin .mvdlg .mvg .zf-in{width:100% !important;max-width:none !important;height:32px}
+.mvdlg .mvprev{margin:12px 0 0;padding:9px 11px;border-radius:6px;background:#f2f6fb;font-size:12.5px;color:#1d2d3e;line-height:1.6}
+.mvdlg .mvprev .bad{color:#b00;font-weight:600}
+.mvdlg .mvact{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+@media(max-width:640px){.mvdlg .mvg{grid-template-columns:1fr}}
+</style>
 <div class="zskin">
 <div class="zf ca">
   <div class="zf-hd">
@@ -260,11 +292,24 @@ page_header('Correct Entries');
       <button class="zf-btn pri">Show</button>
       <a class="zf-btn" href="production_entry.php">Daily entry</a>
       <a class="zf-btn" href="production_reports.php?r=fin&amp;g=ord">Order status</a>
+      <?php if ($MOPT): ?><button type="button" class="zf-btn" id="mvOpen" title="Pieces booked on one line of an order belong on another line of the same product">⇄ Move to another line</button><?php endif; ?>
     </form>
   </div>
 
   <?php if ($msg): ?><div class="flash ok"><?= e($msg) ?></div><?php endif; ?>
   <?php if ($err): ?><div class="flash bad"><?= e($err) ?></div><?php endif; ?>
+
+  <?php if ($MOVES): ?>
+  <div class="mvbox">
+    <div class="mvh"><b>⚠ Pieces booked on the wrong line?</b> One line of an order has more than it needs while another line of the same product is still short — usually the same pieces typed on the wrong line. <b>Fix</b> moves them; same workers, dates and wages.</div>
+    <?php foreach ($MOVES as $i => $m): ?>
+      <div class="mvr"><span class="mvt"><b><?= e($m['pi']) ?></b> · <?= e($m['part']) ?> → <?= e($m['opname']) ?> <span class="mvst"><?= e($m['stage']) ?></span><br>
+        <span class="mvl"><b><?= e($m['fromLbl']) ?></b> has <?= number_format($m['fromBooked']) ?> of <?= number_format($m['fromNeed']) ?> (<b style="color:#7c48c4">+<?= number_format($m['fromBooked'] - $m['fromNeed']) ?> extra</b>)
+        · <b><?= e($m['toLbl']) ?></b> has <?= number_format($m['toBooked']) ?> of <?= number_format($m['toNeed']) ?> (<b style="color:#b45309"><?= number_format($m['toNeed'] - $m['toBooked']) ?> short</b>)</span></span>
+        <button type="button" class="zf-btn ok sm" data-fix="<?= (int)$i ?>">Fix: move <?= number_format($m['qty']) ?> to <?= e($m['toLbl']) ?></button></div>
+    <?php endforeach; ?>
+  </div>
+  <?php endif; ?>
 
   <div class="zf-kpis" id="caKpi"></div>
   <div class="zf-card">
@@ -643,4 +688,98 @@ page_header('Correct Entries');
 })();
 </script>
 </div><?php /* closes .zskin */ ?>
+<div class="mvov" id="mvOv" hidden></div>
+<div class="mvdlg zf" id="mvDlg" hidden role="dialog" aria-modal="true" aria-labelledby="mvTitle">
+  <h3 id="mvTitle">Move pieces to another line</h3>
+  <p class="mvsub">For pieces typed on the wrong line of the same order and product. Nothing is deleted: the old lines stay on the list, marked "Moved", with your reason; the same workers, dates and wages go on the other line.</p>
+  <div class="mvg">
+    <label>Order · product<select class="zf-in" id="mvG"></select></label>
+    <label>Move from line<select class="zf-in" id="mvF"></select></label>
+    <label>Operation<select class="zf-in" id="mvO"></select></label>
+    <label>To line<select class="zf-in" id="mvT"></select></label>
+    <label>How many pieces<input class="zf-in" id="mvQ" inputmode="decimal" autocomplete="off"></label>
+    <label>Reason (required)<input class="zf-in" id="mvW" maxlength="150" value="Booked on the wrong line (same sheet, same size)"></label>
+  </div>
+  <div class="mvprev" id="mvP"></div>
+  <div class="mvact"><button type="button" class="zf-btn" id="mvX">Close</button><button type="button" class="zf-btn ok" id="mvGo">Move</button></div>
+</div>
+
+<script>
+/* MOVE TO ANOTHER LINE — the panel is filled from the page (no request) and
+   saves in one request; the server checks everything again. */
+(function () {
+  var G = <?= json_encode($MOPT, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>, S = <?= json_encode($MOVES, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
+  var CSRF = <?= json_encode(csrf_token()) ?>;
+  var $ = function (id) { return document.getElementById(id); }, dlg = $('mvDlg'), ov = $('mvOv');
+  if (!dlg || !G.length) return;
+  function esc(x) { return String(x == null ? '' : x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function nf(x) { return (+x || 0).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
+  function lbl(l) { return [l.size, l.desc].filter(Boolean).join(' · ') || ('Line ' + l.item); }
+  function grp() { return G[+$('mvG').value] || G[0]; }
+  function line(id) { var r = null; grp().lines.forEach(function (l) { if (l.item === +id) r = l; }); return r; }
+  function opOf(l, op) { var r = null; (l ? l.ops : []).forEach(function (o) { if (o.op === +op) r = o; }); return r; }
+  function fillG() { $('mvG').innerHTML = G.map(function (g, i) { return '<option value="' + i + '">' + esc(g.pi + ' · ' + g.product + (g.cust ? ' · ' + g.cust : '')) + '</option>'; }).join(''); }
+  function fillLines() {
+    var g = grp();
+    $('mvF').innerHTML = g.lines.map(function (l) { return '<option value="' + l.item + '">' + esc(lbl(l) + ' — ' + nf(l.ordered) + ' ordered') + '</option>'; }).join('');
+    fillOps(); fillTo();
+  }
+  function fillOps() {
+    var l = line($('mvF').value);
+    $('mvO').innerHTML = (l ? l.ops : []).filter(function (o) { return o.booked > 0; }).map(function (o) {
+      var d = o.booked - o.need; return '<option value="' + o.op + '">' + esc(o.part + ' → ' + o.name + ' (' + o.stage + ') — ' + nf(o.booked) + ' of ' + nf(o.need) + (d > 0.0001 ? ', +' + nf(d) + ' extra' : '')) + '</option>'; }).join('') || '<option value="">Nothing booked on this line</option>';
+  }
+  function fillTo() {
+    var f = +$('mvF').value;
+    $('mvT').innerHTML = grp().lines.filter(function (l) { return l.item !== f; }).map(function (l) { return '<option value="' + l.item + '">' + esc(lbl(l) + ' — ' + nf(l.ordered) + ' ordered') + '</option>'; }).join('');
+  }
+  function preview() {
+    var f = line($('mvF').value), t = line($('mvT').value), op = +$('mvO').value, q = parseFloat(String($('mvQ').value).replace(/,/g, '')) || 0;
+    var a = opOf(f, op), b = opOf(t, op), h;
+    if (!a) h = 'Choose a line with work booked on it.';
+    else if (!b) h = '<span class="bad">That operation is not on the other line.</span>';
+    else {
+      var bad = q > a.booked + 0.0001 ? '<div class="bad">Only ' + nf(a.booked) + ' are booked there.</div>' : (!b.cut && q > Math.max(0, b.need - b.booked) + 0.0001 ? '<div class="bad">A later stage cannot pass what is ready — the server will check this.</div>' : '');
+      h = '<b>After the move</b> (' + esc(a.part + ' → ' + a.name) + '):<br>'
+        + esc(lbl(f)) + ': ' + nf(a.booked) + ' → <b>' + nf(a.booked - q) + '</b> of ' + nf(a.need) + (a.booked - q > a.need + 0.0001 ? ' (+' + nf(a.booked - q - a.need) + ' extra)' : (a.booked - q < a.need - 0.0001 ? ' (' + nf(a.need - a.booked + q) + ' left)' : ' ✓')) + '<br>'
+        + esc(lbl(t)) + ': ' + nf(b.booked) + ' → <b>' + nf(b.booked + q) + '</b> of ' + nf(b.need) + (b.booked + q > b.need + 0.0001 ? ' (+' + nf(b.booked + q - b.need) + ' extra)' : (b.booked + q < b.need - 0.0001 ? ' (' + nf(b.need - b.booked - q) + ' left)' : ' ✓')) + bad;
+    }
+    $('mvP').innerHTML = h;
+  }
+  function suggestQty() {
+    var a = opOf(line($('mvF').value), +$('mvO').value), b = opOf(line($('mvT').value), +$('mvO').value);
+    if (a && b) { var ex = a.booked - a.need, sh = b.need - b.booked; $('mvQ').value = ex > 0 && sh > 0 ? Math.min(ex, sh) : ''; }
+    preview();
+  }
+  function open(s) {
+    fillG();
+    if (s) { G.forEach(function (g, i) { g.lines.forEach(function (l) { if (l.item === s.from) $('mvG').value = i; }); }); }
+    fillLines();
+    if (s) { $('mvF').value = s.from; fillOps(); fillTo(); $('mvO').value = s.op; $('mvT').value = s.to; $('mvQ').value = s.qty; preview(); } else suggestQty();
+    dlg.hidden = false; ov.hidden = false; setTimeout(function () { $('mvQ').focus(); }, 30);
+  }
+  function close() { dlg.hidden = true; ov.hidden = true; }
+  $('mvG').onchange = function () { fillLines(); suggestQty(); };
+  $('mvF').onchange = function () { fillOps(); fillTo(); suggestQty(); };
+  $('mvO').onchange = suggestQty; $('mvT').onchange = suggestQty; $('mvQ').oninput = preview;
+  $('mvX').onclick = close; ov.onclick = close;
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !dlg.hidden) close(); });
+  if ($('mvOpen')) $('mvOpen').onclick = function () { open(null); };
+  document.addEventListener('click', function (e) { var b = e.target.closest('[data-fix]'); if (b) open(S[+b.getAttribute('data-fix')]); });
+  var busy = false;
+  $('mvGo').onclick = function () {
+    if (busy) return;
+    var q = parseFloat(String($('mvQ').value).replace(/,/g, '')) || 0, why = $('mvW').value.trim();
+    if (q <= 0) { $('mvQ').focus(); return; } if (!why) { $('mvW').focus(); return; }
+    var fd = new FormData(); fd.append('_csrf', CSRF); fd.append('action', 'move_line'); fd.append('from', $('mvF').value); fd.append('to', $('mvT').value);
+    fd.append('op', $('mvO').value); fd.append('qty', q); fd.append('reason', why);
+    busy = true; $('mvGo').disabled = true; $('mvGo').textContent = 'Moving…';
+    fetch(location.pathname + location.search, { method: 'POST', body: fd, credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
+      busy = false; $('mvGo').disabled = false; $('mvGo').textContent = 'Move';
+      if (d.ok) { location.reload(); return; }
+      $('mvP').innerHTML += '<div class="bad" style="margin-top:6px">' + esc(d.error || 'Not moved.') + '</div>';
+    }).catch(function () { busy = false; $('mvGo').disabled = false; $('mvGo').textContent = 'Move'; $('mvP').innerHTML += '<div class="bad">No answer from the server — nothing was moved. Try again.</div>'; });
+  };
+})();
+</script>
 <?php page_footer(); ?>

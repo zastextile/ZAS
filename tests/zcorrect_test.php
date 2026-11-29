@@ -10,7 +10,7 @@ $code = fn($s) => preg_replace('!/\*.*?\*/!s', ' ', $s);
 echo "1. One set of rules for both pages\n";
 ok(str_contains($pg, "require_once __DIR__ . '/includes/zp_correct.php';") && str_contains($pe, "require_once __DIR__ . '/includes/zp_correct.php';"), 'both pages load the same helpers');
 ok(!str_contains($code($pe), 'function ze_edit_row(') && !str_contains($code($pg), 'function ze_edit_row('), 'neither page keeps its own copy of Edit');
-ok(substr_count($code($zc), 'zp_book(') === 1 && !preg_match('/INSERT\s+INTO\s+zp_entries/i', $code($zc . $pg)), 'every re-booking goes through zp_book');
+ok(substr_count($code($zc), 'zp_book(') === 2 && !preg_match('/INSERT\s+INTO\s+zp_entries/i', $code($zc . $pg)), 'every re-booking goes through zp_book (Edit, and Move to another line)');
 
 echo "2. Who and how\n";
 ok(str_contains($pg, "if (!is_admin() && !is_colleague())"), 'admin and colleague may use it, nobody else');
@@ -47,7 +47,9 @@ ok(str_contains($zc, ", rate ' . number_format(\$wasRate, 2) . ' → '"), '  and
 ok(str_contains($pg, "if (k === 'ArrowDown' || k === 'ArrowUp')") && str_contains($pg, "else if (k === 'Tab')") && str_contains($pg, "e.key === 'Enter') { e.preventDefault(); commit(); move(1, 0); }"), 'arrows, Tab and Enter move between cells');
 ok(str_contains($pg, "document.addEventListener('paste'") && str_contains($pg, "(k === 'd' || k === 'D')"), 'paste from Excel and Ctrl+D copy-from-above');
 $js = substr($pg, strpos($pg, '/* ============ THE GRID'));
-ok(substr_count($js, 'fetch(') === 1, 'the grid asks the server nothing until Save');
+$mvAt = strpos($js, '/* MOVE TO ANOTHER LINE');
+ok(substr_count($mvAt === false ? $js : substr($js, 0, $mvAt), 'fetch(') === 1, 'the grid asks the server nothing until Save');
+ok($mvAt === false || substr_count(substr($js, $mvAt), 'fetch(') === 1, '  and Move to another line asks only when Move is pressed');
 ok(str_contains($pg, "window.addEventListener('beforeunload', guard);"), 'leaving with unsaved changes asks first');
 
 ok(str_contains($pg, "return ['max' => round(\$q + \$LEFT[\$k], 2)") && str_contains($pg, "return ['max' => round(\$q + \$GRP[\$k]['left'], 2)"), 'each row shows its max: its own qty + what is left (one size, or the whole merged job)');
