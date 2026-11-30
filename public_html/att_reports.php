@@ -1243,18 +1243,19 @@ page_header('Attendance — Reports');
           return f.toLocaleDateString('en-GB', o) + ' – ' + t.toLocaleDateString('en-GB', Object.assign({ year: 'numeric' }, o)); })()
       : new Date(Date.UTC(y, mo - 1, 1)).toLocaleDateString('en-GB', { timeZone: 'UTC', month: 'long', year: 'numeric' });
     var fileTag = RF.mode === 'range' ? from + '_to_' + rangeTo : RF.month;
-    get('/reports/attendance', { from: from, to: to, employee: RF.q }).then(function(r){
+    get('/reports/attendance', { from: from, to: to, employee: RF.q, roll: 1 }).then(function(r){
       if (!r.ok) return show([head, el('p', { class: 'err', text: r.error })]);
-      var names = deptsOf(r.rows); if (RF.dept && names.indexOf(RF.dept) < 0) RF.dept = '';
+      var ROLL = r.roll || [], everyone = r.rows.concat(ROLL);
+      var names = deptsOf(everyone); if (RF.dept && names.indexOf(RF.dept) < 0) RF.dept = '';
       var holder = el('div', { style: 'display:grid;gap:12px;min-width:0' });
       var dsel = select('r-dept', 'Department', [['', 'All departments']].concat(names.map(function(n){ return [n, n]; })), function(v){ RF.dept = v; paint(); });
       dsel.value = RF.dept;
       var csvBtn = el('button', { type: 'button', class: 'act', id: 'r-csv', text: 'Download (CSV)' });
-      var hasCon = r.rows.some(function(x){ return x.pay_type === 'contract'; });
+      var hasCon = everyone.some(function(x){ return x.pay_type === 'contract'; });
       head.appendChild(dsel);
-      var ws = whoSwitch(RF, 'attr-who', r.rows, function(){ Array.prototype.forEach.call(ws.querySelectorAll('button'), function(b, i){ b.setAttribute('aria-pressed', ['staff', 'con', 'all'][i] === RF.who ? 'true' : 'false'); }); paint(); });
+      var ws = whoSwitch(RF, 'attr-who', everyone, function(){ Array.prototype.forEach.call(ws.querySelectorAll('button'), function(b, i){ b.setAttribute('aria-pressed', ['staff', 'con', 'all'][i] === RF.who ? 'true' : 'false'); }); paint(); });
       if (ws) head.appendChild(ws);
-      var lt = leftToggle(r.rows, function(){ paint(); }); if (lt) head.appendChild(lt); head.appendChild(el('span', { class: 'sep' })); head.appendChild(csvBtn); head.appendChild(printBtn());
+      var lt = leftToggle(everyone, function(){ paint(); }); if (lt) head.appendChild(lt); head.appendChild(el('span', { class: 'sep' })); head.appendChild(csvBtn); head.appendChild(printBtn());
       function code(x){
         if (x.status === 'absent') return 'A';
         if (x.status === 'inside') return x.late_minutes > 0 ? 'L' : 'I';
@@ -1270,6 +1271,27 @@ page_header('Attendance — Reports');
           if (dd < 1) return;
           if (e.d[dd] && e.d[dd].c !== 'A') return;                       // two shifts in a day: keep the one they came for
           e.d[dd] = { c: c, x: x };
+        });
+        /* NO SCAN ON A WORKING DAY IS "A" TOO (owner, 30 Nov 2026). A day is on
+           record only if somebody assigned a shift or the person scanned IN, so
+           whoever had no roster and stayed home showed "·". Now every past day
+           (today is left alone — the shift may not have started) from the
+           person's first day on record, and for someone who left up to their
+           last one, is A unless it is their weekly off or a day the whole
+           factory was closed (nobody scanned IN anywhere). Display only: pay
+           still deducts assigned shift days alone. */
+        var OPEN = {}; (r.open_days || []).forEach(function(d){ OPEN[d] = 1; });
+        ROLL.forEach(function(p){
+          if (!onRoll(p) || (RF.dept && p.department_name !== RF.dept) || (hasCon && !whoKeeps(RF, p))) return;
+          var off = p.own_off_day !== null && p.own_off_day !== undefined ? +p.own_off_day : +r.weekly_off;
+          var e = E[p.employee_code];
+          for (var i = 0; i < DAYS.length; i++) {
+            var dIso = DAYS[i];
+            if (dIso >= today || !OPEN[dIso] || dIso < p.first_day || (!+p.employee_active && dIso > p.last_day)) continue;
+            if ((new Date(dIso + 'T00:00:00Z').getUTCDay() || 7) === off) continue;
+            e = e || (E[p.employee_code] = { code: p.employee_code, name: p.full_name, dept: p.department_name, d: {}, P: 0, L: 0, A: 0, m: 0 });
+            if (!e.d[i + 1]) e.d[i + 1] = { c: 'A', x: { work_date: dIso, present_minutes: 0, noScan: 1 } };
+          }
         });
         var list = Object.keys(E).map(function(k){ var e = E[k];
           Object.keys(e.d).forEach(function(dd){ var c = e.d[dd].c; if (c === 'A') e.A++; else { e.P++; if (c === 'L') e.L++; } e.m += +e.d[dd].x.present_minutes || 0; });
@@ -1312,7 +1334,7 @@ page_header('Attendance — Reports');
             if (!v) { tr.appendChild(el('td', { class: cls + ' off', text: dd > lastDay ? '' : '·' })); continue; }
             var x = v.x;
             var td = el('td', { class: cls + ' k' + v.c, text: v.c });
-            td.title = day(x.work_date) + ' · ' + (v.c === 'A' ? 'had a shift, did not come' : 'IN ' + hm(x.first_in) + (x.last_out ? ' · OUT ' + hm(x.last_out) : ' · inside') + ' · ' + mins(x.present_minutes) + (x.late_minutes > 0 ? ' · late ' + mins(x.late_minutes) : '') + (x.early_minutes > 0 ? ' · left ' + mins(x.early_minutes) + ' early' : '') + (x.auto_out ? ' · OUT not scanned' : ''));
+            td.title = day(x.work_date) + ' · ' + (v.c === 'A' ? (x.noScan ? 'did not come · no scan this day' : 'had a shift, did not come') : 'IN ' + hm(x.first_in) + (x.last_out ? ' · OUT ' + hm(x.last_out) : ' · inside') + ' · ' + mins(x.present_minutes) + (x.late_minutes > 0 ? ' · late ' + mins(x.late_minutes) : '') + (x.early_minutes > 0 ? ' · left ' + mins(x.early_minutes) + ' early' : '') + (x.auto_out ? ' · OUT not scanned' : ''));
             tr.appendChild(td);
           }
           sum.P += e.P; sum.L += e.L; sum.A += e.A; sum.m += e.m;
@@ -1326,9 +1348,9 @@ page_header('Attendance — Reports');
         var chip = RT ? showing('Showing: ' + RT.label + ' · ' + list.length, function(){ RF.tile = ''; paint(); }) : null;
         holder.appendChild(el('section', { class: 'panel' }, [
           el('div', { class: 'ph', style: 'gap:10px;flex-wrap:wrap' }, [el('h3', { text: 'Attendance register · ' + title + (RF.dept ? ' · ' + RF.dept : '') }), chip,
-            el('div', { class: 'reglegend' }, [['kP', 'P', 'present'], ['kL', 'L', 'late'], ['kA', 'A', 'did not come'], ['kI', 'I', 'inside now'], ['off', '·', 'no shift / day off']].map(function(k){ return el('span', {}, [el('i', { class: k[0], text: k[1] }), k[2]]); }))]),
+            el('div', { class: 'reglegend' }, [['kP', 'P', 'present'], ['kL', 'L', 'late'], ['kA', 'A', 'did not come'], ['kI', 'I', 'inside now'], ['off', '·', 'weekly off / not yet joined']].map(function(k){ return el('span', {}, [el('i', { class: k[0], text: k[1] }), k[2]]); }))]),
           el('div', { class: 'pb flush' }, [el('div', { class: 'scroll', id: 'reg-box' }, [tbl])])]));
-        holder.appendChild(el('p', { class: 'note', text: 'Hover a box for IN, OUT, hours and minutes late. The bottom line counts who came each day. Hours are closed IN–OUT entries. A blank day with "·" had no shift (day off, or not yet on the roll).' }));
+        holder.appendChild(el('p', { class: 'note', text: 'Hover a box for IN, OUT, hours and minutes late. The bottom line counts who came each day. Hours are closed IN–OUT entries. A is any past working day with no IN scan, roster or not. "·" is a weekly off, a day the whole factory was closed (nobody scanned), or before the person’s first day.' }));
         csvBtn.onclick = function(){
           var h = ['Code', 'Name', 'Department']; for (var dd = 1; dd <= last; dd++) h.push(RF.mode === 'range' ? DAYS[dd - 1] : String(dd)); h = h.concat(['Present', 'Late', 'Absent', 'Hours', 'Rate %']);
           saveCsv('attendance-register-' + fileTag + '.csv', h, list.map(function(e){ var l = [e.code, e.name, e.dept]; for (var dd = 1; dd <= last; dd++) l.push(e.d[dd] ? e.d[dd].c : ''); return l.concat([e.P, e.L, e.A, (Math.round(e.m / 6) / 10), pct(e.P, e.P + e.A) || 0]); }));

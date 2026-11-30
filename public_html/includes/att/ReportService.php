@@ -372,7 +372,73 @@ final class ReportService
             $sum['auto_out'] += $x['auto_out'] > 0 ? 1 : 0;
             $sum['ot_actual_minutes'] += (int) ($x['ot_actual_minutes'] ?? 0);
         }
-        return ['ok' => true, 'from' => $r['from'], 'to' => $r['to'], 'rows' => $rows, 'totals' => $sum, 'truncated' => count($rows) >= self::MAX_ROWS];
+        $out = ['ok' => true, 'from' => $r['from'], 'to' => $r['to'], 'rows' => $rows, 'totals' => $sum, 'truncated' => count($rows) >= self::MAX_ROWS];
+        if ((string) ($f['roll'] ?? '') === '1') {
+            $out['roll'] = self::registerRoll($r['from'], $r['to'], $scope, (int) ($f['department_id'] ?? 0) ?: null, self::str($f['employee'] ?? ''));
+            $out['weekly_off'] = Policy::int('weekly_off_day', 5);
+            /* the days the factory was open: somebody, anywhere, scanned IN. A
+               holiday or a closed day (nobody came) is never anybody's A. */
+            $out['open_days'] = array_map('strval', array_column(Db::all(
+                'SELECT DISTINCT si.work_date FROM att_shift_instances si
+                  WHERE si.work_date BETWEEN ? AND ? AND EXISTS (SELECT 1 FROM att_entry_cycles c WHERE c.shift_instance_id = si.id)',
+                [$r['from'], $r['to']]), 'work_date'));
+        }
+        return $out;
+    }
+
+    /**
+     * WHO WAS EXPECTED AT WORK, for the monthly register only (owner, 30 Nov
+     * 2026: "some who did not come show no red A"). A shift day is only on
+     * record when somebody assigned it or the person scanned IN, so a person
+     * with no roster who stayed home had no row at all and showed "·".
+     *
+     * The register now marks A on a past working day with no scan for anybody
+     * in this list: people who have scanned IN at least once (from their first
+     * day on record; a person who left, up to their last one). Their own
+     * weekly off, else the factory's, stays "·", and so does a day nobody in
+     * the factory scanned IN (a holiday, a closed day). Pay is NOT changed by this —
+     * People Finance still deducts only assigned shift days (absentDays).
+     *
+     * One grouped read over the shift days that have an entry; sent only when
+     * the register asks (?roll=1), never with the other reports.
+     *
+     * @param list<int>|null $scope
+     * @return list<array<string,mixed>>
+     */
+    private static function registerRoll(string $from, string $to, ?array $scope, ?int $dept, ?string $employee): array
+    {
+        [$dw, $dp] = self::deptWhere($scope, 'e.department_id');
+        if ($dw === false) {
+            return [];
+        }
+        $where = 'k.first_day <= ? AND (e.active = 1 OR k.last_day >= ?)' . $dw;
+        $p = array_merge([$to, $from], $dp);
+        if ($dept !== null) { $where .= ' AND e.department_id = ?'; $p[] = $dept; }
+        if ($employee !== null && $employee !== '') {
+            $where .= ' AND (e.code = ? OR e.full_name LIKE ?)';
+            $p[] = $employee; $p[] = '%' . addcslashes($employee, '\\%_') . '%';
+        }
+        $pay = Db::tableExists('att_fin_profiles');
+        $rows = Db::all(
+            "SELECT e.code AS employee_code, e.full_name, e.active AS employee_active, d.name AS department_name,
+                    " . (self::hasOwnOff() ? 'e.weekly_off_day' : 'NULL') . " AS own_off_day,
+                    " . ($pay ? '(SELECT f.pay_type FROM att_fin_profiles f WHERE f.employee_id = e.id)' : 'NULL') . " AS pay_type,
+                    k.first_day, k.last_day
+               FROM (SELECT si.employee_id, MIN(si.work_date) AS first_day, MAX(si.work_date) AS last_day
+                       FROM att_shift_instances si
+                      WHERE EXISTS (SELECT 1 FROM att_entry_cycles c WHERE c.shift_instance_id = si.id)
+                      GROUP BY si.employee_id) k
+               JOIN att_employees e ON e.id = k.employee_id
+               JOIN att_departments d ON d.id = e.department_id
+              WHERE $where
+              ORDER BY d.name, e.full_name
+              LIMIT 3000", $p);
+        foreach ($rows as &$x) {
+            $x['employee_active'] = (int) $x['employee_active'];
+            $x['own_off_day'] = $x['own_off_day'] !== null ? (int) $x['own_off_day'] : null;
+        }
+        unset($x);
+        return $rows;
     }
 
     /**

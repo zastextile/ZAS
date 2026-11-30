@@ -989,7 +989,7 @@ try {
             if ($route === '/reports/overtime' && !Roles::can('attotap', 'v') && !Roles::can('attpay', 'v') && !Roles::can('attot', 'v')) {
                 Http::fail('FORBIDDEN', 'You do not have permission for this action.', 403);
             }
-            $f = ['from' => Http::input('from', ''), 'to' => Http::input('to', ''), 'department_id' => Http::input('department_id', 0), 'employee' => Http::input('employee', '')];
+            $f = ['from' => Http::input('from', ''), 'to' => Http::input('to', ''), 'department_id' => Http::input('department_id', 0), 'employee' => Http::input('employee', ''), 'roll' => Http::input('roll', '')];
             $scope = report_scope((int) $u['id']);
             $r = match ($route) {
                 '/reports/attendance' => ReportService::attendance($f, $scope),
