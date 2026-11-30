@@ -9,7 +9,8 @@ declare(strict_types=1);
  * October 2026, weekly off Friday; nobody at all comes on Sunday the 25th
  * (a closed day). Checked:
  *   - Rostered: an assigned day not come is A, as before
- *   - No Roster: the two weekdays missed are A; Fridays and the 25th are "·"
+ *   - No Roster: the two weekdays missed are A; Fridays say چھٹی (weekly off,
+ *     in Urdu, without making the box bigger); the 25th is "·"
  *   - Joined Late: "·" before their first day, A on the day missed after it
  *   - Own Off Sat: their own weekly off (Saturday) stays "·" although the
  *     factory works Saturdays
@@ -136,11 +137,16 @@ const loaded = (p) => p.waitForFunction(() => !/^Loading…$/.test(document.getE
     const R = await cells('Rostered Absent'), N = await cells('No Roster'), J = await cells('Joined Late'), O = await cells('Own Off Sat');
     check('Rostered Absent: the assigned day not come (6th) is A, as before', R[5] === 'A', R.join(''));
     check('No Roster: the 8th and 15th, not come, are now A', at(N, [8, 15]) === 'AA', N.join(''));
-    check('  Fridays stay "·" (weekly off)', at(N, [2, 9, 16, 23, 30]) === '·····', N.join(''));
+    check('  Fridays say چھٹی (weekly off), in Urdu', [2, 9, 16, 23, 30].every(d => N[d - 1] === 'چھٹی'), N.join(''));
+    const wo = p.locator('#reg-box tbody tr', { hasText: 'No Roster' }).locator('td.wo').first();
+    const box = await wo.evaluate(td => { const th = document.querySelector('#reg-box thead th.d'); const kp = td.parentNode.querySelector('td.kP');
+      return { w: td.offsetWidth, thw: th.offsetWidth, h: td.offsetHeight, kh: kp.offsetHeight, over: td.scrollWidth - td.clientWidth, lang: td.lang, font: getComputedStyle(td).fontFamily }; });
+    check('  the word fits the box: same width as the day column, the row no taller, nothing spills', box.w === box.thw && box.h === box.kh && box.over <= 0, JSON.stringify(box));
+    check('  written in a real Urdu font (Noto Nastaliq Urdu), marked as Urdu', /Nastaliq/.test(box.font) && box.lang === 'ur', box.font);
     check('  the 25th, when nobody in the factory came, stays "·"', N[24] === '·', N.join(''));
     check('  every other day is P', N.filter(c => c === 'P').length === 31 - 5 - 1 - 2, N.join(''));        // 5 Fridays, the 25th, 2 missed
     check('Joined Late: "·" before their first day (20th), A on the 22nd', J.slice(0, 19).every(c => c === '·') && J[19] === 'P' && J[21] === 'A', J.join(''));
-    check('Own Off Sat: their own Saturdays stay "·" while the factory works, and they have no A', at(O, [3, 10, 17, 24, 31]) === '·····' && N[2] !== 'A' && !O.includes('A'), O.join(''));
+    check('Own Off Sat: their own Saturdays stay "·" (چھٹی is for Friday only), and they have no A', at(O, [3, 10, 17, 24, 31]) === '·····' && N[2] !== 'A' && !O.includes('A'), O.join(''));
     check('the hover on an added A says so', /did not come · no scan this day/.test(await p.locator('#reg-box tbody tr', { hasText: 'No Roster' }).locator('td.d').nth(7).getAttribute('title')));
     check('Left Mid is hidden while "who left" is off', (await p.locator('#reg-box tbody tr', { hasText: 'Left Mid' }).count()) === 0);
     await p.check('#with-left');
@@ -148,7 +154,8 @@ const loaded = (p) => p.waitForFunction(() => !/^Loading…$/.test(document.getE
     check('  ticked: present to the 10th, nothing after (no A after leaving)', L.slice(10).every(c => c === '·') && L[0] === 'P', L.join(''));
     await p.uncheck('#with-left');
     check('the Absent column adds them up: No Roster 2', /\b2\b/.test((await p.locator('#reg-box tbody tr', { hasText: 'No Roster' }).locator('td.tot').nth(2).textContent())));
-    check('the legend says what "·" is', /weekly off \/ not yet joined/.test(await p.textContent('.reglegend')));
+    check('the legend: چھٹی Friday off, "·" other off / closed / not joined', /چھٹی\s*Friday off/.test(await p.textContent('.reglegend')) && /other off \/ closed \/ not joined/.test(await p.textContent('.reglegend')));
+    check('Joined Late: a Friday before their first day is "·", not چھٹی', J[8] === '·' && J[22] === 'چھٹی', J.join(''));
     if (SHOTS) await p.screenshot({ path: SHOTS + '/register-noscan.png', fullPage: true });
     check('no script error', errs.length === 0, errs.join(' | '));
   } catch (e) { check('the browser run completed', false, e && e.message); }
@@ -159,7 +166,7 @@ JS);
 $raw = (string) shell_exec('cd ' . escapeshellarg($work) . ' && timeout 180 node run.js ' . escapeshellarg("http://127.0.0.1:$port") . ' ' . escapeshellarg((string) (getenv('REG_SHOTS') ?: '')) . ' 2>&1');
 $results = [];
 if (preg_match('/RESULT(\[.*\])\s*$/s', $raw, $m)) { $results = json_decode($m[1], true) ?: []; }
-ok(count($results) >= 13, 'the browser run reported its checks (' . count($results) . ')' . (count($results) ? '' : "\n$raw"));
+ok(count($results) >= 16, 'the browser run reported its checks (' . count($results) . ')' . (count($results) ? '' : "\n$raw"));
 foreach ($results as $r) { ok($r['pass'], $r['name'] . ($r['pass'] ? '' : ' — ' . $r['extra'])); }
 
 echo "\nREGISTER — A FOR EVERY DAY NOT COME: $P passed, $F failed\n";

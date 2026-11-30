@@ -31,6 +31,8 @@ zu_require('attrep', 'v');
 $canOt = zu_can('attotap', 'v') || zu_can('attpay', 'v') || zu_can('attot', 'v');
 page_header('Attendance — Reports');
 ?>
+<?php /* the Urdu word for the weekly off, چھٹی: only these four letters are fetched (text=), a few KB */ ?>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu&amp;text=%DA%86%DA%BE%D9%B9%DB%8C&amp;display=swap">
 <style>
 /* ENTERPRISE LOOK — the same compact working area as People Finance:
    white panel with a tab bar, figure tiles with a coloured top edge,
@@ -204,6 +206,10 @@ page_header('Attendance — Reports');
 .attr table.reg td.kA{background:var(--bad-bg)!important;color:var(--bad);font-weight:700}
 .attr table.reg td.kI{background:var(--info-bg)!important;color:#17467c;font-weight:700}
 .attr table.reg td.off{color:#b9c4d0}
+/* چھٹی — the weekly off in a real Urdu (Nastaliq) font, small enough that the 24px box keeps its size */
+.attr table.reg td.wo,.attr .reglegend i.wo{font-family:'Noto Nastaliq Urdu','Jameel Noori Nastaleeq','Urdu Typesetting',serif;font-weight:400;color:#7d8da1;letter-spacing:0}
+.attr table.reg td.wo{font-size:8px;line-height:1;padding:0;vertical-align:middle;overflow:hidden;max-height:22px}
+.attr .reglegend i.wo{font-size:9px;line-height:2.2;font-style:normal;padding:0 3px;vertical-align:middle;overflow:visible}
 .attr table.reg tr.grp td{background:var(--head)!important;text-align:left;font-weight:600;color:var(--navy);padding:5px 12px;position:sticky;left:0}
 .attr table.reg tbody tr:hover td{background:var(--hover)}
 .attr table.reg tfoot td{font-weight:600;background:var(--head)}
@@ -1267,6 +1273,7 @@ page_header('Attendance — Reports');
         var E = {};
         rows.forEach(function(x){
           var e = E[x.employee_code] || (E[x.employee_code] = { code: x.employee_code, name: x.full_name, dept: x.department_name, d: {}, P: 0, L: 0, A: 0, m: 0 });
+          if (e.off === undefined) e.off = x.own_off_day !== null && x.own_off_day !== undefined ? +x.own_off_day : +(r.weekly_off || 0);
           var c = code(x), dd = DAYS.indexOf(x.work_date) + 1;
           if (dd < 1) return;
           if (e.d[dd] && e.d[dd].c !== 'A') return;                       // two shifts in a day: keep the one they came for
@@ -1285,11 +1292,13 @@ page_header('Attendance — Reports');
           if (!onRoll(p) || (RF.dept && p.department_name !== RF.dept) || (hasCon && !whoKeeps(RF, p))) return;
           var off = p.own_off_day !== null && p.own_off_day !== undefined ? +p.own_off_day : +r.weekly_off;
           var e = E[p.employee_code];
+          if (e) { e.off = off; e.first = p.first_day; e.until = +p.employee_active ? '' : p.last_day; }
           for (var i = 0; i < DAYS.length; i++) {
             var dIso = DAYS[i];
             if (dIso >= today || !OPEN[dIso] || dIso < p.first_day || (!+p.employee_active && dIso > p.last_day)) continue;
             if ((new Date(dIso + 'T00:00:00Z').getUTCDay() || 7) === off) continue;
             e = e || (E[p.employee_code] = { code: p.employee_code, name: p.full_name, dept: p.department_name, d: {}, P: 0, L: 0, A: 0, m: 0 });
+            e.off = off; e.first = p.first_day; e.until = +p.employee_active ? '' : p.last_day;
             if (!e.d[i + 1]) e.d[i + 1] = { c: 'A', x: { work_date: dIso, present_minutes: 0, noScan: 1 } };
           }
         });
@@ -1315,6 +1324,10 @@ page_header('Attendance — Reports');
         if (RT && RT.only) list = list.filter(function(e){ return e[RT.only] > 0; }).sort(function(a, b){ return b[RT.only] - a[RT.only] || a.name.localeCompare(b.name); });
         if (RT && RT.sort) list = list.slice().sort(function(a, b){ return b[RT.sort] - a[RT.sort]; });
         var lastDay = DAYS.indexOf(to) + 1, wd = function(dd){ return new Date(DAYS[dd - 1] + 'T00:00:00Z').getUTCDay(); };
+        var isOff = function(e, dd){ var dI = DAYS[dd - 1];
+          /* only the factory's weekly off (Friday) says چھٹی (owner: "I don't want this word on other days");
+             a person's own different off day stays "·" */
+          return e.off >= 1 && e.off === +r.weekly_off && (new Date(dI + 'T00:00:00Z').getUTCDay() || 7) === e.off && (!e.first || dI >= e.first) && (!e.until || dI <= e.until); };
         var dnum = function(dd){ return String(+DAYS[dd - 1].slice(8, 10)); };
         var thead = el('tr', {}, [el('th', { class: 'who', text: 'Employee' })]);
         for (var dd = 1; dd <= last; dd++) {
@@ -1331,7 +1344,10 @@ page_header('Attendance — Reports');
           var tr = el('tr', {}, [el('td', { class: 'who' }, [el('span', { class: 'c' }, [e.code, e.dept ? el('i', { class: 'dp', title: e.dept, text: e.dept }) : '']), el('b', { text: e.name })])]);
           for (var dd = 1; dd <= last; dd++) {
             var v = e.d[dd], cls = 'd' + (wd(dd) === 0 ? ' sun' : '');
-            if (!v) { tr.appendChild(el('td', { class: cls + ' off', text: dd > lastDay ? '' : '·' })); continue; }
+            if (!v) {
+              /* THE WEEKLY OFF, IN URDU (owner, 30 Nov 2026: "Friday is normal off … چھٹی"), tiny, so the box keeps its size */
+              if (dd <= lastDay && isOff(e, dd)) { tr.appendChild(el('td', { class: cls + ' off wo', lang: 'ur', dir: 'rtl', text: 'چھٹی', title: day(DAYS[dd - 1]) + ' · weekly off' })); continue; }
+              tr.appendChild(el('td', { class: cls + ' off', text: dd > lastDay ? '' : '·' })); continue; }
             var x = v.x;
             var td = el('td', { class: cls + ' k' + v.c, text: v.c });
             td.title = day(x.work_date) + ' · ' + (v.c === 'A' ? (x.noScan ? 'did not come · no scan this day' : 'had a shift, did not come') : 'IN ' + hm(x.first_in) + (x.last_out ? ' · OUT ' + hm(x.last_out) : ' · inside') + ' · ' + mins(x.present_minutes) + (x.late_minutes > 0 ? ' · late ' + mins(x.late_minutes) : '') + (x.early_minutes > 0 ? ' · left ' + mins(x.early_minutes) + ' early' : '') + (x.auto_out ? ' · OUT not scanned' : ''));
@@ -1348,12 +1364,12 @@ page_header('Attendance — Reports');
         var chip = RT ? showing('Showing: ' + RT.label + ' · ' + list.length, function(){ RF.tile = ''; paint(); }) : null;
         holder.appendChild(el('section', { class: 'panel' }, [
           el('div', { class: 'ph', style: 'gap:10px;flex-wrap:wrap' }, [el('h3', { text: 'Attendance register · ' + title + (RF.dept ? ' · ' + RF.dept : '') }), chip,
-            el('div', { class: 'reglegend' }, [['kP', 'P', 'present'], ['kL', 'L', 'late'], ['kA', 'A', 'did not come'], ['kI', 'I', 'inside now'], ['off', '·', 'weekly off / not yet joined']].map(function(k){ return el('span', {}, [el('i', { class: k[0], text: k[1] }), k[2]]); }))]),
+            el('div', { class: 'reglegend' }, [['kP', 'P', 'present'], ['kL', 'L', 'late'], ['kA', 'A', 'did not come'], ['kI', 'I', 'inside now'], ['wo', 'چھٹی', 'Friday off'], ['off', '·', 'other off / closed / not joined']].map(function(k){ return el('span', {}, [el('i', { class: k[0], text: k[1] }), k[2]]); }))]),
           el('div', { class: 'pb flush' }, [el('div', { class: 'scroll', id: 'reg-box' }, [tbl])])]));
-        holder.appendChild(el('p', { class: 'note', text: 'Hover a box for IN, OUT, hours and minutes late. The bottom line counts who came each day. Hours are closed IN–OUT entries. A is any past working day with no IN scan, roster or not. "·" is a weekly off, a day the whole factory was closed (nobody scanned), or before the person’s first day.' }));
+        holder.appendChild(el('p', { class: 'note', text: 'Hover a box for IN, OUT, hours and minutes late. The bottom line counts who came each day. Hours are closed IN–OUT entries. A is any past working day with no IN scan, roster or not. چھٹی is the Friday weekly off. "·" is a person’s own other off day, a day the whole factory was closed (nobody scanned), or before the person’s first day.' }));
         csvBtn.onclick = function(){
           var h = ['Code', 'Name', 'Department']; for (var dd = 1; dd <= last; dd++) h.push(RF.mode === 'range' ? DAYS[dd - 1] : String(dd)); h = h.concat(['Present', 'Late', 'Absent', 'Hours', 'Rate %']);
-          saveCsv('attendance-register-' + fileTag + '.csv', h, list.map(function(e){ var l = [e.code, e.name, e.dept]; for (var dd = 1; dd <= last; dd++) l.push(e.d[dd] ? e.d[dd].c : ''); return l.concat([e.P, e.L, e.A, (Math.round(e.m / 6) / 10), pct(e.P, e.P + e.A) || 0]); }));
+          saveCsv('attendance-register-' + fileTag + '.csv', h, list.map(function(e){ var l = [e.code, e.name, e.dept]; for (var dd = 1; dd <= last; dd++) l.push(e.d[dd] ? e.d[dd].c : (dd <= lastDay && isOff(e, dd) ? 'OFF' : '')); return l.concat([e.P, e.L, e.A, (Math.round(e.m / 6) / 10), pct(e.P, e.P + e.A) || 0]); }));
         };
       }
       paint();
