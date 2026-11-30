@@ -192,7 +192,11 @@ page_header('Attendance — Reports');
 .attr table.reg th.fut{opacity:.55}
 .attr table.reg .who{text-align:left;padding:4px 10px 4px 12px;position:sticky;left:0;z-index:2;background:#fff;min-width:150px;max-width:190px;white-space:normal;line-height:1.25;border-right:1px solid var(--line)}
 .attr table.reg th.who{background:var(--navy);z-index:3}
-.attr table.reg .who .c{display:block;font:500 10.5px 'IBM Plex Mono',ui-monospace,monospace;color:var(--muted)}
+.attr table.reg .who .c{display:block;font:500 10.5px 'IBM Plex Mono',ui-monospace,monospace;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* the department, small and italic beside the code, with a short underline (30 Nov 2026) */
+.attr table.reg .who .c .dp{font:italic 400 10px 'IBM Plex Sans',system-ui,sans-serif;color:#6b7d93;margin-left:6px;padding-bottom:1px;border-bottom:1px solid #c9d3df;letter-spacing:.01em}
+.attr table.reg th.d.nm span{font-weight:700;opacity:1;color:#ffd27a}
+
 .attr table.reg .tot{padding:4px 7px;min-width:40px;text-align:right;font-variant-numeric:tabular-nums}
 .attr table.reg th.tot{padding-right:7px!important}
 .attr table.reg td.kP{color:var(--good);font-weight:600}
@@ -1188,7 +1192,7 @@ page_header('Attendance — Reports');
   /* The classic attendance register: one line per person, one column per
      day of the month, a letter in each box, totals at the end. Prints on
      one landscape page per ~25 people. */
-  var RF = { month: '', dept: '', q: '', tile: '', who: 'staff' };
+  var RF = { month: '', dept: '', q: '', tile: '', who: 'staff', mode: 'month', from: '', to: '' };
   try { RF.who = localStorage.getItem('attr-who') || 'staff'; } catch (e) {}
   /* the cards narrow the register below and light up their letter (owner, 18 Nov 2026) */
   var REG_TILES = {
@@ -1197,16 +1201,48 @@ page_header('Attendance — Reports');
     absent:  { label: 'Did not come — only people absent at least once', only: 'A' },
     hours:   { label: 'Hours, most first', sort: 'm' }
   };
+  /* CUSTOM DATES (owner, 30 Nov 2026: "make here custom dates as well"). A
+     month, as before, or any From–To of up to 62 days (the most the report
+     reads at once). The columns are the days of the range, in order; a range
+     that crosses into the next month marks the 1st with the month. */
+  function isoAdd(d, n){ var t = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) + n)); return t.toISOString().slice(0, 10); }
   function drawRegister(){
+    var today = iso(khi());
     if (!RF.month) { var t0 = khi(); RF.month = t0.getFullYear() + '-' + ('0' + (t0.getMonth() + 1)).slice(-2); }
-    var y = +RF.month.slice(0, 4), mo = +RF.month.slice(5, 7), last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
-    var from = RF.month + '-01', to = RF.month + '-' + ('0' + last).slice(-2), today = iso(khi());
+    var from, to, rangeErr = '';
+    if (RF.mode === 'range') {
+      if (!RF.from) RF.from = RF.month + '-01';
+      if (!RF.to) RF.to = today;
+      if (RF.from > RF.to) { var sw = RF.from; RF.from = RF.to; RF.to = sw; }
+      from = RF.from; to = RF.to;
+      var span = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
+      if (span > 62) { to = isoAdd(from, 61); rangeErr = 'At most 62 days at a time — showing ' + from + ' to ' + to + '.'; }
+    } else {
+      var yy = +RF.month.slice(0, 4), mm = +RF.month.slice(5, 7);
+      from = RF.month + '-01'; to = RF.month + '-' + ('0' + new Date(Date.UTC(yy, mm, 0)).getUTCDate()).slice(-2);
+    }
+    /* every day of the range is a column; days after today are drawn empty */
+    var DAYS = []; for (var dI = from; dI <= to && DAYS.length < 62; dI = isoAdd(dI, 1)) DAYS.push(dI);
+    var last = DAYS.length, rangeTo = to;
     if (to > today) to = today < from ? from : today;
+    var y = +from.slice(0, 4), mo = +from.slice(5, 7);
     var month = el('input', { type: 'month', value: RF.month, id: 'r-month', 'aria-label': 'Month' });
+    var dFrom = el('input', { type: 'date', value: RF.from || from, id: 'r-from', max: today, 'aria-label': 'From' });
+    var dTo = el('input', { type: 'date', value: RF.to || rangeTo, id: 'r-to', max: today, 'aria-label': 'To' });
     var qbox = el('input', { type: 'search', value: RF.q, id: 'r-q', placeholder: 'Employee code or name' });
-    var head = el('div', { class: 'bar' }, [el('span', { class: 'lbl', text: 'Month' }), month,
-      el('button', { type: 'button', class: 'act primary', id: 'r-show', text: 'Show', click: function(){ RF.month = month.value || RF.month; RF.q = qbox.value; drawRegister(); } }), qbox]);
+    var modeSw = el('span', { class: 'seg', id: 'r-mode', role: 'group', 'aria-label': 'Month or dates' }, [['month', 'Month'], ['range', 'Dates']].map(function(m){
+      return el('button', { type: 'button', 'aria-pressed': RF.mode === m[0] ? 'true' : 'false', text: m[1], click: function(){ RF.mode = m[0]; if (m[0] === 'range' && !RF.from) { RF.from = from; RF.to = rangeTo > today ? today : rangeTo; } drawRegister(); } }); }));
+    var pick = RF.mode === 'range' ? [el('span', { class: 'lbl', text: 'From' }), dFrom, el('span', { class: 'lbl', text: 'To' }), dTo] : [month];
+    var head = el('div', { class: 'bar' }, [modeSw].concat(pick).concat([
+      el('button', { type: 'button', class: 'act primary', id: 'r-show', text: 'Show', click: function(){
+        if (RF.mode === 'range') { RF.from = dFrom.value || RF.from; RF.to = dTo.value || RF.to; } else RF.month = month.value || RF.month;
+        RF.q = qbox.value; drawRegister(); } }), qbox]));
     qbox.addEventListener('keydown', function(e){ if (e.key === 'Enter') { RF.q = qbox.value; drawRegister(); } });
+    var title = RF.mode === 'range'
+      ? (function(){ var f = new Date(from + 'T00:00:00Z'), t = new Date(rangeTo + 'T00:00:00Z'), o = { timeZone: 'UTC', day: 'numeric', month: 'short' };
+          return f.toLocaleDateString('en-GB', o) + ' – ' + t.toLocaleDateString('en-GB', Object.assign({ year: 'numeric' }, o)); })()
+      : new Date(Date.UTC(y, mo - 1, 1)).toLocaleDateString('en-GB', { timeZone: 'UTC', month: 'long', year: 'numeric' });
+    var fileTag = RF.mode === 'range' ? from + '_to_' + rangeTo : RF.month;
     get('/reports/attendance', { from: from, to: to, employee: RF.q }).then(function(r){
       if (!r.ok) return show([head, el('p', { class: 'err', text: r.error })]);
       var names = deptsOf(r.rows); if (RF.dept && names.indexOf(RF.dept) < 0) RF.dept = '';
@@ -1230,7 +1266,8 @@ page_header('Attendance — Reports');
         var E = {};
         rows.forEach(function(x){
           var e = E[x.employee_code] || (E[x.employee_code] = { code: x.employee_code, name: x.full_name, dept: x.department_name, d: {}, P: 0, L: 0, A: 0, m: 0 });
-          var c = code(x), dd = +x.work_date.slice(8, 10);
+          var c = code(x), dd = DAYS.indexOf(x.work_date) + 1;
+          if (dd < 1) return;
           if (e.d[dd] && e.d[dd].c !== 'A') return;                       // two shifts in a day: keep the one they came for
           e.d[dd] = { c: c, x: x };
         });
@@ -1238,13 +1275,14 @@ page_header('Attendance — Reports');
           Object.keys(e.d).forEach(function(dd){ var c = e.d[dd].c; if (c === 'A') e.A++; else { e.P++; if (c === 'L') e.L++; } e.m += +e.d[dd].x.present_minutes || 0; });
           return e; }).sort(function(a, b){ return a.dept.localeCompare(b.dept) || a.name.localeCompare(b.name); });
         holder.textContent = '';
-        if (!list.length) { holder.appendChild(none('Nobody had a shift in this month' + (RF.q ? ' matching "' + RF.q + '"' : '') + '.', 'reg-none')); return; }
+        if (rangeErr) holder.appendChild(el('p', { class: 'err', text: rangeErr }));
+        if (!list.length) { holder.appendChild(none('Nobody had a shift in ' + (RF.mode === 'range' ? 'these dates' : 'this month') + (RF.q ? ' matching "' + RF.q + '"' : '') + '.', 'reg-none')); return; }
         /* the cards: the whole month, whatever card is picked */
         var T = list.reduce(function(a, e){ a.P += e.P; a.L += e.L; a.A += e.A; a.m += e.m; return a; }, { P: 0, L: 0, A: 0, m: 0 });
         var k = function(kind_, node){ node.dataset.kind = kind_; return node; };
         var RT = REG_TILES[RF.tile] || null;
         holder.appendChild(pickTiles(el('div', { class: 'tiles', id: 'reg-tiles' }, [
-          k('all', tile(list.length, 'Employees', 'info', null, 'with a shift this month')),
+          k('all', tile(list.length, 'Employees', 'info', null, 'with a shift ' + (RF.mode === 'range' ? 'in these dates' : 'this month'))),
           k('present', tile(T.P, 'Present days', 'good', null, (pct(T.P, T.P + T.A) || 0) + '% attendance', pct(T.P, T.P + T.A))),
           k('late', tile(T.L, 'Late days', T.L ? 'hot' : '', null, list.filter(function(e){ return e.L; }).length + ' people')),
           k('absent', tile(T.A, 'Did not come', T.A ? 'hot' : '', null, list.filter(function(e){ return e.A; }).length + ' people')),
@@ -1254,15 +1292,21 @@ page_header('Attendance — Reports');
           }));
         if (RT && RT.only) list = list.filter(function(e){ return e[RT.only] > 0; }).sort(function(a, b){ return b[RT.only] - a[RT.only] || a.name.localeCompare(b.name); });
         if (RT && RT.sort) list = list.slice().sort(function(a, b){ return b[RT.sort] - a[RT.sort]; });
-        var lastDay = +to.slice(8, 10), wd = function(dd){ return new Date(Date.UTC(y, mo - 1, dd)).getUTCDay(); };
+        var lastDay = DAYS.indexOf(to) + 1, wd = function(dd){ return new Date(DAYS[dd - 1] + 'T00:00:00Z').getUTCDay(); };
+        var dnum = function(dd){ return String(+DAYS[dd - 1].slice(8, 10)); };
         var thead = el('tr', {}, [el('th', { class: 'who', text: 'Employee' })]);
-        for (var dd = 1; dd <= last; dd++) thead.appendChild(el('th', { class: 'd' + (wd(dd) === 0 ? ' sun' : '') + (dd > lastDay ? ' fut' : '') }, [String(dd), el('span', { text: 'SMTWTFS'.charAt(wd(dd)) })]));
+        for (var dd = 1; dd <= last; dd++) {
+          var newM = RF.mode === 'range' && dd > 1 && DAYS[dd - 1].slice(8, 10) === '01';
+          thead.appendChild(el('th', { class: 'd' + (wd(dd) === 0 ? ' sun' : '') + (dd > lastDay ? ' fut' : '') + (newM ? ' nm' : ''), title: day(DAYS[dd - 1]) },
+            [dnum(dd), el('span', { text: newM ? new Date(DAYS[dd - 1] + 'T00:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', month: 'short' }) : 'SMTWTFS'.charAt(wd(dd)) })]));
+        }
         ['Present', 'Late', 'Absent', 'Hours', 'Rate'].forEach(function(h){ thead.appendChild(el('th', { class: 'n tot', text: h })); });
         var tb = el('tbody'), dept = null, colN = last + 6;
         var sum = { P: 0, L: 0, A: 0, m: 0 };
         list.forEach(function(e){
           if (!RT && e.dept !== dept) { dept = e.dept; tb.appendChild(el('tr', { class: 'grp' }, [el('td', { colspan: String(colN), text: dept })])); }
-          var tr = el('tr', {}, [el('td', { class: 'who' }, [el('span', { class: 'c', text: e.code }), el('b', { text: e.name })])]);
+          /* the department in small italic on the code line (owner, 30 Nov 2026) — the row keeps its height */
+          var tr = el('tr', {}, [el('td', { class: 'who' }, [el('span', { class: 'c' }, [e.code, e.dept ? el('i', { class: 'dp', title: e.dept, text: e.dept }) : '']), el('b', { text: e.name })])]);
           for (var dd = 1; dd <= last; dd++) {
             var v = e.d[dd], cls = 'd' + (wd(dd) === 0 ? ' sun' : '');
             if (!v) { tr.appendChild(el('td', { class: cls + ' off', text: dd > lastDay ? '' : '·' })); continue; }
@@ -1281,13 +1325,13 @@ page_header('Attendance — Reports');
         var tbl = el('table', { class: 'reg' + (RT && RT.only ? ' only-' + RT.only : '') }, [el('thead', {}, [thead]), tb, el('tfoot', {}, [tf])]);
         var chip = RT ? showing('Showing: ' + RT.label + ' · ' + list.length, function(){ RF.tile = ''; paint(); }) : null;
         holder.appendChild(el('section', { class: 'panel' }, [
-          el('div', { class: 'ph', style: 'gap:10px;flex-wrap:wrap' }, [el('h3', { text: 'Attendance register · ' + new Date(Date.UTC(y, mo - 1, 1)).toLocaleDateString('en-GB', { timeZone: 'UTC', month: 'long', year: 'numeric' }) + (RF.dept ? ' · ' + RF.dept : '') }), chip,
+          el('div', { class: 'ph', style: 'gap:10px;flex-wrap:wrap' }, [el('h3', { text: 'Attendance register · ' + title + (RF.dept ? ' · ' + RF.dept : '') }), chip,
             el('div', { class: 'reglegend' }, [['kP', 'P', 'present'], ['kL', 'L', 'late'], ['kA', 'A', 'did not come'], ['kI', 'I', 'inside now'], ['off', '·', 'no shift / day off']].map(function(k){ return el('span', {}, [el('i', { class: k[0], text: k[1] }), k[2]]); }))]),
           el('div', { class: 'pb flush' }, [el('div', { class: 'scroll', id: 'reg-box' }, [tbl])])]));
         holder.appendChild(el('p', { class: 'note', text: 'Hover a box for IN, OUT, hours and minutes late. The bottom line counts who came each day. Hours are closed IN–OUT entries. A blank day with "·" had no shift (day off, or not yet on the roll).' }));
         csvBtn.onclick = function(){
-          var h = ['Code', 'Name', 'Department']; for (var dd = 1; dd <= last; dd++) h.push(String(dd)); h = h.concat(['Present', 'Late', 'Absent', 'Hours', 'Rate %']);
-          saveCsv('attendance-register-' + RF.month + '.csv', h, list.map(function(e){ var l = [e.code, e.name, e.dept]; for (var dd = 1; dd <= last; dd++) l.push(e.d[dd] ? e.d[dd].c : ''); return l.concat([e.P, e.L, e.A, (Math.round(e.m / 6) / 10), pct(e.P, e.P + e.A) || 0]); }));
+          var h = ['Code', 'Name', 'Department']; for (var dd = 1; dd <= last; dd++) h.push(RF.mode === 'range' ? DAYS[dd - 1] : String(dd)); h = h.concat(['Present', 'Late', 'Absent', 'Hours', 'Rate %']);
+          saveCsv('attendance-register-' + fileTag + '.csv', h, list.map(function(e){ var l = [e.code, e.name, e.dept]; for (var dd = 1; dd <= last; dd++) l.push(e.d[dd] ? e.d[dd].c : ''); return l.concat([e.P, e.L, e.A, (Math.round(e.m / 6) / 10), pct(e.P, e.P + e.A) || 0]); }));
         };
       }
       paint();
