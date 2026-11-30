@@ -147,6 +147,7 @@ const loaded = (p) => p.waitForFunction(() => !/^Loading…$/.test(document.getE
     check('  every other day is P', N.filter(c => c === 'P').length === 31 - 5 - 1 - 2, N.join(''));        // 5 Fridays, the 25th, 2 missed
     check('Joined Late: "·" before their first day (20th), A on the 22nd', J.slice(0, 19).every(c => c === '·') && J[19] === 'P' && J[21] === 'A', J.join(''));
     check('Own Off Sat: their own Saturdays stay "·" (چھٹی is for Friday only), and they have no A', at(O, [3, 10, 17, 24, 31]) === '·····' && N[2] !== 'A' && !O.includes('A'), O.join(''));
+    check('  and on the Fridays the factory was off, they get چھٹی too', [2, 9, 16, 23, 30].every(d => O[d - 1] === 'چھٹی'), O.join(''));
     check('the hover on an added A says so', /did not come · no scan this day/.test(await p.locator('#reg-box tbody tr', { hasText: 'No Roster' }).locator('td.d').nth(7).getAttribute('title')));
     check('Left Mid is hidden while "who left" is off', (await p.locator('#reg-box tbody tr', { hasText: 'Left Mid' }).count()) === 0);
     await p.check('#with-left');
@@ -166,7 +167,7 @@ JS);
 $raw = (string) shell_exec('cd ' . escapeshellarg($work) . ' && timeout 180 node run.js ' . escapeshellarg("http://127.0.0.1:$port") . ' ' . escapeshellarg((string) (getenv('REG_SHOTS') ?: '')) . ' 2>&1');
 $results = [];
 if (preg_match('/RESULT(\[.*\])\s*$/s', $raw, $m)) { $results = json_decode($m[1], true) ?: []; }
-ok(count($results) >= 16, 'the browser run reported its checks (' . count($results) . ')' . (count($results) ? '' : "\n$raw"));
+ok(count($results) >= 17, 'the browser run reported its checks (' . count($results) . ')' . (count($results) ? '' : "\n$raw"));
 foreach ($results as $r) { ok($r['pass'], $r['name'] . ($r['pass'] ? '' : ' — ' . $r['extra'])); }
 
 echo "\nREGISTER — A FOR EVERY DAY NOT COME: $P passed, $F failed\n";

@@ -1327,7 +1327,9 @@ page_header('Attendance — Reports');
         var isOff = function(e, dd){ var dI = DAYS[dd - 1];
           /* only the factory's weekly off (Friday) says چھٹی (owner: "I don't want this word on other days");
              a person's own different off day stays "·" */
-          return e.off >= 1 && e.off === +r.weekly_off && (new Date(dI + 'T00:00:00Z').getUTCDay() || 7) === e.off && (!e.first || dI >= e.first) && (!e.until || dI <= e.until); };
+          /* someone whose own off is another day still gets چھٹی on a Friday the factory was off (nobody came) */
+          var fri = +r.weekly_off, wdI = new Date(dI + 'T00:00:00Z').getUTCDay() || 7;
+          return fri >= 1 && wdI === fri && (e.off === fri || !OPEN[dI]) && (!e.first || dI >= e.first) && (!e.until || dI <= e.until); };
         var dnum = function(dd){ return String(+DAYS[dd - 1].slice(8, 10)); };
         var thead = el('tr', {}, [el('th', { class: 'who', text: 'Employee' })]);
         for (var dd = 1; dd <= last; dd++) {
