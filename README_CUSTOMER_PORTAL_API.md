@@ -20,10 +20,10 @@ This prints 64 hex characters, which is the **secret**. Choose a short **key id*
 
 ## 2. Store it on Cloudways (never in git, never in a zip)
 
-Create the file **one level above `public_html`**, so it can never be downloaded:
+Create the file **beside `public_html`, never inside it**. On Cloudways, the app folder itself is locked (`mkdir config` gives "Permission denied"), so use `private_html`. It is Cloudways' folder for private files and is not served on the web:
 
 ```
-/home/master/applications/eqjpvvvmyz/config/portal_keys.php
+/home/master/applications/eqjpvvvmyz/private_html/portal_keys.php
 ```
 
 ```php
@@ -34,6 +34,8 @@ return [
     // 'web0' => ['secret' => '…', 'enabled' => false],
 ];
 ```
+
+The app reads the first file it finds: `<app folder>/config/portal_keys.php`, then `<app folder>/private_html/portal_keys.php`.
 
 Alternatively, set the environment variable `ZAS_PORTAL_KEYS` to `{"web1":"<secret>"}`. If it is set, it wins over the file.
 

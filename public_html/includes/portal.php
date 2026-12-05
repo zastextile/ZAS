@@ -506,8 +506,10 @@ function portal_save_override(string $type, int $itemId, string $name, string $r
 /* -------------------------------------------------------------- the API keys
 
    ZAS_PORTAL_KEYS (env) = {"key_id":"hex_secret", ...}, or the file
-   <app folder>/config/portal_keys.php (one level ABOVE public_html, so it is
-   never served and never in a zip) returning the same array. A value may also
+   first file found of <app folder>/config/portal_keys.php and
+   <app folder>/private_html/portal_keys.php (both BESIDE public_html, so never
+   served and never in a zip; on Cloudways the app folder itself is locked, so
+   private_html is the one to use — owner, 5 Dec 2026) returning the same array. A value may also
    be ["secret" => "...", "enabled" => false] to switch a key off. A secret
    shorter than 32 bytes (64 hex characters) is ignored. */
 function portal_api_keys(): array {
@@ -517,8 +519,10 @@ function portal_api_keys(): array {
         $j = json_decode($raw, true);
         if (is_array($j)) $keys = $j;
     } else {
-        $f = dirname(__DIR__, 2) . '/config/portal_keys.php';
-        if (is_file($f)) { $k = include $f; if (is_array($k)) $keys = $k; }
+        foreach (['/config/portal_keys.php', '/private_html/portal_keys.php'] as $rel) {
+            $f = dirname(__DIR__, 2) . $rel;
+            if (is_file($f)) { $k = include $f; if (is_array($k)) { $keys = $k; break; } }
+        }
     }
     $out = [];
     foreach ($keys as $id => $v) {

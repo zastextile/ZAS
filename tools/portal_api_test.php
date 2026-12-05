@@ -325,5 +325,18 @@ for ($i = 0; $i < 125; $i++) $q("INSERT INTO portal_api_log (key_id, method, rou
 $r = call('/health');
 ok($r['code'] === 429 && $r['json']['error'] === 'rate_limited', 'more than 120 calls in a minute: 429', $r['body']);
 
+echo "7. Where the key file may live\n";
+/* Cloudways locks the app folder, so the file goes in private_html (beside public_html, never served) */
+$pv = $ROOT . '/private_html'; $made = !is_dir($pv);
+if ($made) @mkdir($pv, 0755, true);
+if (!is_file("$pv/portal_keys.php")) {
+    file_put_contents("$pv/portal_keys.php", "<?php\nreturn ['pv1' => '" . str_repeat('ab', 32) . "', 'short' => 'abc'];\n");
+    $k = portal_api_keys();
+    ok(isset($k['pv1']) && $k['pv1']['enabled'] && !isset($k['short']), 'a key file in private_html is read (a too-short secret is ignored)', json_encode(array_keys($k)));
+    @unlink("$pv/portal_keys.php");
+    ok(portal_api_keys() === [], '  with no file and no ZAS_PORTAL_KEYS, there are no keys at all');
+}
+if ($made) @rmdir($pv);
+
 echo "\nPORTAL API: $P passed, $F failed\n";
 exit($F ? 1 : 0);
