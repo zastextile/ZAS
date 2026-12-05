@@ -27,7 +27,7 @@
   whatever the share row says.
 */
 
-const PORTAL_SCHEMA_VERSION = '2';
+const PORTAL_SCHEMA_VERSION = '3';
 const PORTAL_API_VERSION    = '1.0';
 const PORTAL_ENTITY_TYPES   = ['proforma', 'invoice', 'packing', 'document', 'tracking', 'statement'];
 const PORTAL_PARCEL_KINDS   = ['original_documents' => 'Original documents', 'samples' => 'Samples', 'lab_dips' => 'Lab dips',
@@ -58,7 +58,7 @@ function portal_build_schema(): void {
         entity_id INT NOT NULL,
         party_id INT NOT NULL,
         is_shared TINYINT(1) NOT NULL DEFAULT 0,
-        show_rates TINYINT(1) NOT NULL DEFAULT 1,
+        show_rates TINYINT(1) NOT NULL DEFAULT 0,
         shared_by INT NULL,
         shared_at DATETIME NULL,
         unshared_by INT NULL,
@@ -150,6 +150,9 @@ function portal_build_schema(): void {
         INDEX idx_parent (entity_type, parent_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
+    /* v3 (website v2, 5 Dec 2026): money hidden unless staff choose to show it. Only the
+       default changes — rows already there keep the setting they have. */
+    $x("ALTER TABLE portal_shares MODIFY show_rates TINYINT(1) NOT NULL DEFAULT 0");
     /* v2 (owner, 5 Dec 2026): a portal quantity, the same or less than the real one */
     $x("ALTER TABLE portal_item_overrides ADD COLUMN portal_qty DECIMAL(14,3) NULL AFTER portal_rate");
 
@@ -353,7 +356,7 @@ function portal_set_share(string $type, int $id, int $partyId, bool $on, ?bool $
     if ($old && (int)$old['party_id'] !== $partyId && (int)$old['is_shared'] === 1 && $on)
         return 'Already shared with another customer — switch it off there first.';
     $now = date('Y-m-d H:i:s');
-    $rates = $showRates === null ? (int)($old['show_rates'] ?? 1) : ($showRates ? 1 : 0);
+    $rates = $showRates === null ? (int)($old['show_rates'] ?? 0) : ($showRates ? 1 : 0);      // a new share starts with rates hidden
     if ($old && !$on && (int)$old['party_id'] !== $partyId) return 'Not shared with this customer.';
     if ($old) {
         /* MySQL applies SET left to right, so the who/when columns read is_shared BEFORE it changes */
@@ -375,6 +378,21 @@ function portal_set_share(string $type, int $id, int $partyId, bool $on, ?bool $
     if ($was !== $now2)
         portal_audit(portal_audit_shipment($type, $id), "share.$type", "$type #$id → party #$partyId", $was, $now2, $note);
     return '';
+}
+
+/**
+ * Rates on or off for every invoice, packing list and proforma shared with this
+ * customer, in one go. Returns how many rows changed; one history line says so.
+ */
+function portal_set_rates_all(int $partyId, bool $on, int $userId): int {
+    if (!portal_party($partyId)) return 0;
+    $st = db()->prepare("UPDATE portal_shares SET show_rates = ?, updated_at = ?
+                          WHERE party_id = ? AND entity_type IN ('invoice','packing','proforma') AND show_rates <> ?");
+    $st->execute([$on ? 1 : 0, portal_now(), $partyId, $on ? 1 : 0]);
+    $n = $st->rowCount();
+    portal_audit(null, 'share.rates_all', "all records → party #$partyId", $on ? 'rates hidden' : 'rates shown',
+                 ($on ? 'rates shown' : 'rates hidden') . " ($n changed)");
+    return $n;
 }
 
 function portal_audit_shipment(string $type, int $id): ?int {

@@ -105,6 +105,7 @@ The **secret is the hex string itself**, used as the HMAC key bytes in UTF-8, ex
   - nonce already used → **401** `replay`
   - signature wrong → **401** `bad_signature`
   - more than 120 requests a minute per key → **429** `rate_limited`
+- **Rates are hidden by default (v2):** a new share starts with `show_rates = 0`. Staff switch rates on per record, or use "Show / Hide rates for all records of this customer" on the Customer portal page (logged in the history). Records shared before v2 keep their setting.
 - **Every record is checked twice:**
   1. A share row must be ON for **that customer**.
   2. The record must still pass the rules: locked invoice; non-draft proforma that is in production or converted; final, latest, non-internal document.
@@ -165,9 +166,11 @@ Active customers, for the website admin to link an account to a customer.
 ### `/party/{id}/invoices?page=`
 ```json
 [{"id":1,"invoice_no":"ZT-118","invoice_date":"2026-11-14","po_no":"PO-77","currency":"USD","total":17550,"total_qty":2100,"cartons":105,
-  "logistics_status":null,"show_rates":true,"packing_shared":true,"tracking_shared":true}]
+  "logistics_status":null,"show_rates":true,"packing_shared":true,"tracking_shared":true,
+  "pi_nos":["PI-977"],"etd":null,"eta":"2026-12-20","arrived_on":null,"vessel_name":"MSC ALINA"}]
 ```
-`total` is null when the invoice is shared without rates.
+- `total` is null when the invoice is shared without rates.
+- **v2:** `pi_nos` (the proformas converted into this invoice), `etd`, `eta`, `arrived_on` and `vessel_name` are filled **only when the invoice's tracking is shared**; otherwise all five are null.
 
 ### `/invoice/{id}?party={id}`
 ```json
@@ -194,14 +197,82 @@ The list returns, per invoice: `invoice_id`, `invoice_no`, `invoice_date`, `cart
 ```
 
 ### `/party/{id}/proformas?page=`
+One PI with two lines (from the test run, rates shown):
 ```json
-[{"id":1,"pi_no":"PI-977","date":"2026-10-01","currency":"USD","total":16927.5,"status":"confirmed","production_status":"not_started","show_rates":true,
-  "items":[{"line_id":1,"product_code":"DCS-D-200","description":"Nordic Duvet — Percale (Double)","qty":2257,"unit":"set","rate":7.5,"amount":16927.5}],
-  "progress":{"ordered":2257,"cut":2257,"stitched":1200,"dispatched":null}}]
+[
+  {
+    "id": 1,
+    "pi_no": "PI-977",
+    "date": "2026-10-01",
+    "currency": "USD",
+    "total": 17375,
+    "status": "confirmed",
+    "production_status": "not_started",
+    "po_no": null,
+    "show_rates": true,
+    "items": [
+      {
+        "line_id": 1,
+        "product_code": "DCS-D-200",
+        "description": "Nordic Duvet — Percale (Double)",
+        "product": "Nordic Duvet",
+        "size": "Double",
+        "qty": 2250,
+        "unit": "set",
+        "rate": 7.5,
+        "amount": 16875,
+        "progress": {
+          "cut": 2000,
+          "stitched": 1200,
+          "packed": 500,
+          "ready": 500,
+          "dispatched": null
+        }
+      },
+      {
+        "line_id": 4,
+        "product_code": "PC-STD",
+        "description": "Pillow Case — Oxford (Standard)",
+        "product": "Pillow Case",
+        "size": "Standard",
+        "qty": 500,
+        "unit": "pc",
+        "rate": 1,
+        "amount": 500,
+        "progress": null
+      }
+    ],
+    "progress": {
+      "ordered": 2750,
+      "cut": 2000,
+      "stitched": 1200,
+      "packed": 500,
+      "ready": 500,
+      "dispatched": 0
+    }
+  }
+]
 ```
-- `progress` uses the same figures as **Production Reports** (the Daily Production system).
-- `dispatched` is not recorded there, so it is null.
-- `progress` is null when the order is not in production.
+- **`po_no`:** the buyer's PO stored on the PI. The app keeps no PO field on a proforma today, so it is `null`.
+- **Each line:**
+  - `line_id`: the stable `proforma_items.id`, never reused;
+  - `product_code`, `product`, `size`, `qty`, `unit`;
+  - `rate` and `amount`: only when the PI is shared with rates;
+  - `progress`: in pieces of the ordered product (a duvet set counts once, not once per part).
+- **Where line progress comes from:** the Daily Production records, the same figures as Production Reports › Finished products.
+  - `cut`: the first stage;
+  - `stitched`: the stage named Stitching / Singer / Sewing, else the last stage before packing;
+  - `packed`: a stage named Packing; null if there is none;
+  - `ready`: complete products;
+  - `dispatched`: always null per line, because invoice lines carry no link back to a PI line.
+- **Line `progress` is null** for a line the production system does not follow.
+- **The whole PI's `progress`:**
+  - `ordered`: the quantities the portal shows;
+  - `cut` / `stitched` / `packed` / `ready`: the sum over the lines (null if no line tracks that stage);
+  - `dispatched`: the quantity on the locked invoice this PI was converted into (0 if none yet). It is null when that invoice was made from several PIs together, because the quantity cannot be split.
+  - It is null when the PI is not in production.
+- **Capping:** no stage ever reads more than the line's quantity as the portal shows it.
+- **Without rates:** `rate`, `amount` and `total` are null, and `/print/proforma` returns 409 `rates_hidden`.
 
 ### `/party/{id}/documents?page=`
 ```json

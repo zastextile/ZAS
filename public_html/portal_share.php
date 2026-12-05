@@ -65,6 +65,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $err = portal_set_share($type, $id, $P, $on, $rates, $uid);
             $err === '' ? $back($on ? 'Shared with the customer.' : 'No longer shared.', '', $anchor) : $back('', $err, $anchor);
         }
+        if ($a === 'rates_all') {
+            $on = (string)($_POST['on'] ?? '') === '1';
+            $n = portal_set_rates_all($P, $on, $uid);
+            $back(($on ? 'Rates shown' : 'Rates hidden') . " on all this customer's invoices, packing lists and proformas ($n changed).", '', $anchor);
+        }
         if ($a === 'bulk_docs') {
             $sid = (int)$_POST['shipment_id'];
             $n = 0; $skip = 0;
@@ -425,6 +430,19 @@ flash();
   <div>Documents<b><?= $cntOn('document') ?></b></div>
   <div>Parcels<b><?= (int)$pc->fetchColumn() ?></b></div>
   <div>Last website fetch<b style="font-size:12px"><?= $lastFetch ? e(date('d M Y H:i', strtotime((string)$lastFetch))) : 'never' ?></b></div>
+</div>
+
+<?php
+  $rc = db()->prepare("SELECT SUM(show_rates = 1) shown, SUM(show_rates = 0) hidden FROM portal_shares WHERE party_id = ? AND is_shared = 1 AND entity_type IN ('invoice','proforma')");
+  $rc->execute([$P]); $rcount = $rc->fetch(PDO::FETCH_ASSOC) ?: ['shown' => 0, 'hidden' => 0];
+?>
+<div class="tb" style="padding:4px 8px">
+  <span class="lb">Rates</span>
+  <span class="muted">shown on <?= (int)$rcount['shown'] ?> · hidden on <?= (int)$rcount['hidden'] ?> shared record<?= ((int)$rcount['shown'] + (int)$rcount['hidden']) === 1 ? '' : 's' ?> · new shares start with rates hidden</span>
+  <?php if ($canEdit): foreach ([[0, 'Hide rates for all records of this customer'], [1, 'Show rates for all records of this customer']] as [$v, $lbl]): ?>
+    <form method="post" class="swf"><?= csrf_field() ?><input type="hidden" name="action" value="rates_all"><input type="hidden" name="party" value="<?= $P ?>"><input type="hidden" name="tab" value="<?= e($tab) ?>">
+      <input type="hidden" name="on" value="<?= $v ?>"><button class="xbtn sm sec"<?= $v ? ' onclick="return confirm(\'Show rates and amounts to this customer on every shared invoice and proforma?\')"' : '' ?>><?= e($lbl) ?></button></form>
+  <?php endforeach; endif; ?>
 </div>
 
 <div class="ptabs">

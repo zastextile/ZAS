@@ -253,23 +253,82 @@ function pa_packing_lines(int $shipmentId): array {
     return [$lines, ['cartons' => $t['cartons'], 'qty' => round($t['qty'], 3), 'net_kg' => round($t['net_kg'], 3), 'gross_kg' => round($t['gross_kg'], 3)]];
 }
 
-/** Production progress per proforma, from the Daily Production system (the same figures as Production Reports). */
+/**
+ * PRODUCTION PROGRESS, PER PROFORMA LINE AND FOR THE WHOLE PI — in pieces of the
+ * ordered product (a duvet set counts once, not once per part).
+ *
+ * From the Daily Production records, the same figures as Production Reports ›
+ * Finished products (zpr_finished): for each stage, how many whole products
+ * have been through it = the fewest any of the product's parts allows.
+ *   cut       the first stage
+ *   stitched  the stage named Stitching / Singer / Sewing, else the last stage
+ *             before any packing stage (null when there is only one stage)
+ *   packed    a stage named Packing (null when there is none)
+ *   ready     complete products (sets made, for a set)
+ *   dispatched per line: null — invoice lines carry no link back to a PI line
+ * Lines the production system does not follow get progress = null.
+ *
+ * Whole PI: ordered = the PI's quantity; cut / stitched / packed / ready = the
+ * sum over its lines (null when no line tracks that stage); dispatched = the
+ * quantity on the locked invoice made from this PI (0 if none yet; null when
+ * that invoice was made from several PIs together and cannot be split).
+ */
 function pa_progress(array $proformaIds): array {
     $out = [];
     if (!$proformaIds) return $out;
+    $want = array_flip($proformaIds);
+    $lines = [];
     try {
         require_once __DIR__ . '/includes/zprod.php';
-        $want = array_flip($proformaIds);
-        foreach (zp_order_progress() as $l) {
-            $pid = (int)$l['proforma_id'];
-            if (!isset($want[$pid])) continue;
-            $o = &$out[$pid];
-            $o ??= ['ordered' => 0.0, 'cut' => 0.0, 'stitched' => 0.0, 'dispatched' => null];
-            $o['ordered'] += (float)$l['ordered']; $o['cut'] += (float)$l['cut']; $o['stitched'] += (float)$l['stitched'];
-            unset($o);
+        require_once __DIR__ . '/includes/zp_report.php';
+        foreach (zpr_finished() as $f) {
+            if (!isset($want[(int)$f['f']])) continue;
+            $ord = (float)$f['ord'];
+            $by = [];                                            // stage name => whole products through it
+            foreach ($f['parts'] as [$pn, $per, $st, $good])
+                foreach ($st as [$name, $need, $thr]) {
+                    $perS = ($ord > 0 && $need > 0) ? $need / $ord : 1.0;
+                    $g = $perS > 0 ? floor($thr / $perS + 0.0001) : 0;
+                    $by[$name] = isset($by[$name]) ? min($by[$name], $g) : $g;
+                }
+            $names = array_map(fn($x) => (string)$x[0], $f['stages']);
+            if (!$names) continue;                               // no production steps for this product: progress stays null
+            $pick = function (callable $test) use ($names) { foreach ($names as $n) if ($test($n)) return $n; return null; };
+            $packN = $pick(fn($n) => (bool)preg_match('/pack/i', $n));
+            $stitchN = $pick(fn($n) => (bool)preg_match('/stitch|singer|sew/i', $n));
+            if ($stitchN === null) { $rest = array_values(array_filter($names, fn($n) => $n !== $packN)); $stitchN = count($rest) > 1 ? end($rest) : null; }
+            $cap = fn($v) => $v === null ? null : round(min((float)$v, $ord), 2);
+            $lines[(int)$f['item']] = [
+                'cut' => $names ? $cap($by[$names[0]] ?? 0) : null,
+                'stitched' => $stitchN !== null ? $cap($by[$stitchN] ?? 0) : null,
+                'packed' => $packN !== null ? $cap($by[$packN] ?? 0) : null,
+                'ready' => $cap((float)$f['done']),
+                'dispatched' => null,
+            ];
         }
-    } catch (Throwable $e) { return []; }
-    foreach ($out as &$o) foreach (['ordered', 'cut', 'stitched'] as $k) $o[$k] = round($o[$k], 2);
+    } catch (Throwable $e) { $lines = []; }
+
+    foreach ($proformaIds as $pid) {
+        $st = db()->prepare("SELECT id, qty FROM proforma_items WHERE proforma_id = ?");
+        $st->execute([$pid]);
+        $items = $st->fetchAll(PDO::FETCH_ASSOC);
+        $pi = ['ordered' => round(array_sum(array_map(fn($r) => (float)$r['qty'], $items)), 2), 'cut' => null, 'stitched' => null, 'packed' => null, 'ready' => null, 'dispatched' => 0.0];
+        foreach ($items as $r)
+            foreach (['cut', 'stitched', 'packed', 'ready'] as $k) {
+                $v = $lines[(int)$r['id']][$k] ?? null;
+                if ($v !== null) $pi[$k] = round(($pi[$k] ?? 0) + $v, 2);
+            }
+        /* dispatched: the locked invoice this PI was converted into */
+        try {
+            $sid = (int)(db()->query("SELECT COALESCE(converted_shipment_id, 0) FROM proforma_invoices WHERE id = " . (int)$pid)->fetchColumn());
+            if ($sid > 0) {
+                $locked = (string)db()->query("SELECT status FROM shipments WHERE id = $sid")->fetchColumn() === 'approved_locked';
+                $shared = (int)db()->query("SELECT COUNT(*) FROM proforma_invoices WHERE converted_shipment_id = $sid")->fetchColumn();
+                if ($locked) $pi['dispatched'] = $shared > 1 ? null : round((float)db()->query("SELECT COALESCE(SUM(qty), 0) FROM shipment_items WHERE shipment_id = $sid")->fetchColumn(), 2);
+            }
+        } catch (Throwable $e) { $pi['dispatched'] = null; }      // an install without the link: not tracked
+        $out[(int)$pid] = ['pi' => $pi, 'lines' => $lines];
+    }
     return $out;
 }
 
@@ -322,8 +381,20 @@ try {
             foreach ($slice as $s) {
                 $share = portal_shared_for('invoice', (int)$s['id'], $P);
                 if (!$share) continue;
-                $out[] = pa_invoice_head($s, $share) + ['packing_shared' => (bool)portal_shared_for('packing', (int)$s['id'], $P),
-                                                         'tracking_shared' => (bool)portal_shared_for('tracking', (int)$s['id'], $P)];
+                $trk = (bool)portal_shared_for('tracking', (int)$s['id'], $P);
+                $x = pa_invoice_head($s, $share) + ['packing_shared' => (bool)portal_shared_for('packing', (int)$s['id'], $P), 'tracking_shared' => $trk,
+                                                      'pi_nos' => null, 'etd' => null, 'eta' => null, 'arrived_on' => null, 'vessel_name' => null];
+                /* shipment facts for the list ("on the way / arrived"), only when its tracking is shared */
+                if ($trk) {
+                    try {
+                        $pn = db()->prepare("SELECT pi_no FROM proforma_invoices WHERE converted_shipment_id = ? ORDER BY pi_no");
+                        $pn->execute([(int)$s['id']]);
+                        $x['pi_nos'] = array_map('strval', $pn->fetchAll(PDO::FETCH_COLUMN));
+                    } catch (Throwable $e) { $x['pi_nos'] = []; }
+                    $lg = pa_logistics((int)$s['id']);
+                    $x['etd'] = $lg['etd'] ?? null; $x['eta'] = $lg['eta'] ?? null; $x['arrived_on'] = $lg['actual_arrival_date'] ?? null; $x['vessel_name'] = $lg['vessel_name'] ?? null;
+                }
+                $out[] = $x;
             }
             pa_ok($out, $pg);
         }
@@ -360,11 +431,32 @@ try {
                 foreach ($items as $it) {
                     $total += (float)$it['amount'];
                     $lines[] = ['line_id' => (int)$it['id'], 'product_code' => $codes[(int)($it['product_id'] ?? 0)] ?? null, 'description' => trim($it['product_name'] . (trim((string)$it['description']) !== '' ? ' — ' . $it['description'] : '') . (trim((string)$it['size']) !== '' ? ' (' . $it['size'] . ')' : '')),
-                                'qty' => pa_num($it['qty'], 3), 'unit' => $it['unit'], 'rate' => $rates ? pa_num($it['unit_price'], 4) : null, 'amount' => $rates ? pa_num($it['amount']) : null];
+                                'product' => $it['product_name'], 'size' => trim((string)$it['size']) !== '' ? $it['size'] : null,
+                                'qty' => pa_num($it['qty'], 3), 'unit' => $it['unit'], 'rate' => $rates ? pa_num($it['unit_price'], 4) : null, 'amount' => $rates ? pa_num($it['amount']) : null,
+                                'progress' => $prog[(int)$pf['id']]['lines'][(int)$it['id']] ?? null];
+                }
+                /* the buyer's PO: the app keeps none on a proforma today, so it is null unless such a column appears */
+                $po = $pf['po_no'] ?? ($pf['buyer_po'] ?? ($pf['customer_po'] ?? null));
+                /* one picture for the customer: progress follows the quantities the portal shows (a portal qty
+                   is the same or less than the real one), so no stage ever reads more than the line */
+                $piProg = $prog[(int)$pf['id']]['pi'] ?? null;
+                if ($piProg !== null) {
+                    $piProg['ordered'] = round(array_sum(array_map(fn($l) => (float)$l['qty'], $lines)), 2);
+                    foreach (['cut', 'stitched', 'packed', 'ready'] as $k) $piProg[$k] = null;
+                    foreach ($lines as &$ln) {
+                        if (!is_array($ln['progress'])) continue;
+                        foreach (['cut', 'stitched', 'packed', 'ready'] as $k) {
+                            if ($ln['progress'][$k] === null) continue;
+                            $ln['progress'][$k] = round(min((float)$ln['progress'][$k], (float)$ln['qty']), 2);
+                            $piProg[$k] = round(($piProg[$k] ?? 0) + $ln['progress'][$k], 2);
+                        }
+                    }
+                    unset($ln);
                 }
                 $out[] = ['id' => (int)$pf['id'], 'pi_no' => $pf['pi_no'], 'date' => pa_date($pf['pi_date']), 'currency' => $pf['currency'],
                           'total' => $rates ? round($total, 2) : null, 'status' => $pf['status'], 'production_status' => $pf['production_status'] ?? null,
-                          'show_rates' => $rates, 'items' => $lines, 'progress' => $prog[(int)$pf['id']] ?? null];
+                          'po_no' => ($po !== null && trim((string)$po) !== '') ? (string)$po : null,
+                          'show_rates' => $rates, 'items' => $lines, 'progress' => $piProg];
             }
             pa_ok($out, $pg);
         }

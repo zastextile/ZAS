@@ -64,6 +64,7 @@ foreach (["ALTER TABLE proforma_invoices ADD COLUMN production_enabled TINYINT(1
           "ALTER TABLE proforma_invoices ADD COLUMN production_status ENUM('not_started','in_progress','completed') NOT NULL DEFAULT 'not_started'",
           "ALTER TABLE packing_items ADD COLUMN invoice_item_id INT NULL", "ALTER TABLE packing_items ADD COLUMN pack_unit_title VARCHAR(60) NOT NULL DEFAULT 'Carton'",
           "ALTER TABLE shipment_items ADD COLUMN product_id INT NULL", "ALTER TABLE proforma_items ADD COLUMN product_id INT NULL",
+          "ALTER TABLE proforma_invoices ADD COLUMN converted_shipment_id INT NULL",
           "CREATE TABLE IF NOT EXISTS products (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(190) NOT NULL, category VARCHAR(120) NULL, product_code VARCHAR(60) NULL, default_unit VARCHAR(20) NULL, notes TEXT NULL, is_active TINYINT(1) NOT NULL DEFAULT 1)"] as $s) {
     try { $pdo->exec($s); } catch (Throwable $e) {}
 }
@@ -124,6 +125,25 @@ $q("INSERT INTO proforma_invoices (id, pi_no, pi_date, customer_name, currency, 
 $q("INSERT INTO proforma_items (proforma_id, product_name, description, size, qty, unit, unit_price, amount, sort_order) VALUES
     (1, 'Duvet Cover Set', 'Percale', 'Double', 2257, 'set', 7.5, 16927.5, 1), (2, 'Draft Item', '', '', 10, 'pc', 1, 10, 1), (3, 'Sent Item', '', '', 10, 'pc', 1, 10, 1)");
 $q("UPDATE proforma_items SET product_id = 502 WHERE proforma_id = 1");
+/* v2: PI-977 gets a second line the production system does not follow */
+$q("INSERT INTO products (id, name, product_code) VALUES (503, 'Pillow Case Standard', 'PC-STD')");
+$q("INSERT INTO proforma_items (proforma_id, product_name, description, size, qty, unit, unit_price, amount, sort_order, product_id) VALUES (1, 'Pillow Case', 'Oxford', 'Standard', 500, 'pc', 1, 500, 2, 503)");
+/* Daily Production for PI-977 line 1 (one part, three stages): 2,000 cut, 1,200 stitched, 500 packed */
+require_once $PUB . '/includes/zprod.php';
+zp_ensure_schema();
+/* on a brand-new database zp_ensure_schema() adds these before zp_entries exists; a live install has them */
+foreach (["ALTER TABLE zp_entries ADD COLUMN op_kind VARCHAR(8) NOT NULL DEFAULT 'part' AFTER op_id", "ALTER TABLE zp_entries ADD COLUMN stage_id INT NULL DEFAULT NULL AFTER op_id"] as $sql) { try { $pdo->exec($sql); } catch (Throwable $e) {} }
+$q("INSERT INTO zp_stage (seq, name) VALUES (3, 'Packing')");
+$stageId = fn(string $n) => (int)$q("SELECT id FROM zp_stage WHERE name = ?", [$n])->fetchColumn();
+$q("INSERT INTO zp_parts (id, part_name) VALUES (901, 'Duvet Cover Double')");
+$q("INSERT INTO zp_product_parts (product_id, part_id, sort_order) VALUES (502, 901, 1)");
+$pl1 = (int)$q("SELECT id FROM proforma_items WHERE proforma_id = 1 ORDER BY id LIMIT 1")->fetchColumn();
+foreach ([['Cutting', 'Cut', 2000], ['Stitching', 'Stitch', 1200], ['Packing', 'Pack', 500]] as $i => [$stg, $op, $done]) {
+    $q("INSERT INTO zp_part_ops (part_id, stage_id, seq, stage, operation_name, rate, is_active) VALUES (901, ?, ?, ?, ?, 1, 1)", [$stageId($stg), $i + 1, $stg, $op]);
+    $oid = (int)$pdo->lastInsertId();
+    $q("INSERT INTO zp_entries (entry_date, worker_id, proforma_id, proforma_item_id, product_id, part_id, op_id, op_kind, stage_id, stage, qty, rate_applied, amount, status)
+        VALUES ('2026-12-01', 1, 1, ?, 502, 901, ?, 'part', ?, ?, ?, 1, ?, 'active')", [$pl1, $oid, $stageId($stg), $stg, $done, $done]);
+}
 
 echo "2. Sharing, through the same function the staff page uses\n";
 $set = fn(string $t, int $id, int $p, bool $on, ?bool $r = null) => portal_set_share($t, $id, $p, $on, $r, 1);
@@ -141,6 +161,25 @@ ok($set('document', 6, 12, true) === '', 'Brit\'s BL is shared with Brit');
 ok($set('proforma', 1, 11, true) === '', 'a confirmed proforma in production can be shared');
 ok(str_contains($set('proforma', 2, 11, true), 'Draft') && str_contains($set('proforma', 3, 11, true), 'Not in production'), '  a draft, or one not in production, cannot');
 ok($set('statement', 11, 11, true) === '', 'the statement can be shared');
+echo "2b. Rates hidden by default (v2)\n";
+ok((int)$q("SELECT show_rates FROM portal_shares WHERE entity_type = 'invoice' AND entity_id = 1")->fetchColumn() === 0
+   && (int)$q("SELECT show_rates FROM portal_shares WHERE entity_type = 'proforma' AND entity_id = 1")->fetchColumn() === 0, 'a new share starts with rates hidden (show_rates = 0)');
+$q("INSERT INTO portal_shares (entity_type, entity_id, party_id, is_shared, show_rates, updated_at) VALUES ('proforma', 3, 11, 0, 1, ?)", [date('Y-m-d H:i:s')]);
+$q("DELETE FROM portal_meta WHERE k = 'schema_version'"); portal_build_schema();
+ok((int)$q("SELECT show_rates FROM portal_shares WHERE entity_type = 'proforma' AND entity_id = 3")->fetchColumn() === 1, '  a row already there keeps its setting when the schema update runs');
+$q("INSERT INTO portal_shares (entity_type, entity_id, party_id, is_shared, updated_at) VALUES ('proforma', 4, 11, 0, ?)", [date('Y-m-d H:i:s')]);
+ok((int)$q("SELECT show_rates FROM portal_shares WHERE entity_type = 'proforma' AND entity_id = 4")->fetchColumn() === 0, '  the column default is 0');
+$q("DELETE FROM portal_shares WHERE entity_type = 'proforma' AND entity_id IN (3, 4)");
+$n = portal_set_rates_all(11, true, 1);
+ok($n >= 3 && (int)$q("SELECT COUNT(*) FROM portal_shares WHERE party_id = 11 AND entity_type IN ('invoice','packing','proforma') AND show_rates = 0")->fetchColumn() === 0, "bulk: \"Show rates for all records of this customer\" ($n changed)");
+ok((int)$q("SELECT show_rates FROM portal_shares WHERE entity_type = 'invoice' AND entity_id = 3")->fetchColumn() === 0, '  another customer\'s record is not touched');
+ok((int)$q("SELECT COUNT(*) FROM audit_logs WHERE section_changed = 'portal' AND field_changed LIKE 'share.rates_all%party #11%' AND new_value LIKE 'rates shown%'")->fetchColumn() === 1, '  and it is in the history');
+portal_set_rates_all(11, false, 1);
+ok((int)$q("SELECT COUNT(*) FROM portal_shares WHERE party_id = 11 AND entity_type IN ('invoice','packing','proforma') AND show_rates = 1")->fetchColumn() === 0
+   && (int)$q("SELECT COUNT(*) FROM audit_logs WHERE field_changed LIKE 'share.rates_all%party #11%' AND new_value LIKE 'rates hidden%'")->fetchColumn() === 1, 'bulk: "Hide rates for all" — and logged');
+ok(portal_set_rates_all(11, false, 1) === 0, '  running it again changes nothing');
+/* the rest of this test reads amounts, so rates go back on for the records it checks */
+$set('invoice', 1, 11, true, true); $set('invoice', 4, 11, true, true); $set('proforma', 1, 11, true, true);
 ok($set('packing', 5, 11, true) === '' && $set('invoice', 7, 12, true) === '' && $set('invoice', 8, 11, true) === '' && $set('invoice', 8, 11, false) === '',
    'older unlinked invoices: ZT-085 shared with Nordic (packing list only), ZT-087 with Brit, ZT-088 shared then switched off');
 ok($set('invoice', 4, 11, true) === '', 'an unlinked old invoice can be shared with the customer staff pick');
@@ -301,7 +340,36 @@ ok(portal_save_override('invoice', 2, '', '', 1, '880') === '', '(880 again for 
 $pfl = (int)$q("SELECT id FROM proforma_items WHERE proforma_id = 1")->fetchColumn();
 ok(str_contains(portal_save_override('proforma', $pfl, 'Nordic Duvet', '', 1, '2258'), 'cannot be more') && portal_save_override('proforma', $pfl, 'Nordic Duvet', '', 1, '2250') === '', 'a proforma line: 2,258 refused, 2,250 kept (ordered 2,257)');
 $r = call('/party/11/proformas');
-ok(($r['json']['data'][0]['items'][0]['qty'] ?? 0) == 2250 && ($r['json']['data'][0]['total'] ?? 0) == 16875, '  the proforma shows 2,250 and its total follows (16,875)');
+ok(($r['json']['data'][0]['items'][0]['qty'] ?? 0) == 2250 && ($r['json']['data'][0]['total'] ?? 0) == 17375, '  the proforma shows 2,250 and its total follows (16,875 + the pillow line 500)');
+
+echo "3c. Proformas v2: PO and progress per line\n";
+$r = call('/party/11/proformas');
+$pf = $r['json']['data'][0] ?? [];
+if (getenv('PORTAL_EXAMPLE')) file_put_contents(getenv('PORTAL_EXAMPLE'), json_encode($r['json'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+ok(array_key_exists('po_no', $pf) && $pf['po_no'] === null && !array_key_exists('delivery_date', $pf), 'po_no is there (null: the app keeps no PO on a proforma); no delivery date is sent (owner: cancelled)', json_encode([$pf['po_no'] ?? 'missing']));
+$l1 = $pf['items'][0] ?? []; $l2 = $pf['items'][1] ?? [];
+ok(count($pf['items'] ?? []) === 2 && ($l1['size'] ?? '') === 'Double' && ($l2['product_code'] ?? '') === 'PC-STD' && ($l2['unit'] ?? '') === 'pc', 'two lines, each with line_id, product code, size, qty and unit');
+ok(($l1['progress'] ?? null) == ['cut' => 2000, 'stitched' => 1200, 'packed' => 500, 'ready' => 500, 'dispatched' => null], 'line 1 progress from the production records: 2,000 cut · 1,200 stitched · 500 packed · 500 ready', json_encode($l1['progress'] ?? null));
+ok(array_key_exists('progress', $l2) && $l2['progress'] === null, 'line 2, which production does not follow: progress null');
+ok(($pf['progress'] ?? null) == ['ordered' => 2750, 'cut' => 2000, 'stitched' => 1200, 'packed' => 500, 'ready' => 500, 'dispatched' => 0], 'the whole PI: ordered 2,750 (the quantities the portal shows: 2,250 + 500), the stages summed, nothing dispatched yet', json_encode($pf['progress'] ?? null));
+$q("UPDATE zp_entries SET qty = 2300 WHERE stage = 'Cutting'");
+$r = call('/party/11/proformas');
+ok(($r['json']['data'][0]['items'][0]['progress']['cut'] ?? 0) == 2250 && ($r['json']['data'][0]['progress']['cut'] ?? 0) == 2250, '  2,300 cut on a line the portal shows as 2,250: it reads 2,250, never more than the line');
+$q("UPDATE zp_entries SET qty = 2000 WHERE stage = 'Cutting'");
+$q("UPDATE proforma_invoices SET converted_shipment_id = 1 WHERE id = 1");
+$r = call('/party/11/proformas');
+ok(($r['json']['data'][0]['progress']['dispatched'] ?? null) == 2100, 'converted into locked invoice ZT-118: dispatched = its 2,100 pieces');
+$q("UPDATE proforma_invoices SET converted_shipment_id = 1 WHERE id = 3");
+$r = call('/party/11/proformas');
+ok(array_key_exists('dispatched', $r['json']['data'][0]['progress'] ?? []) && $r['json']['data'][0]['progress']['dispatched'] === null, '  an invoice made from two PIs together cannot be split: null');
+$q("UPDATE proforma_invoices SET converted_shipment_id = NULL WHERE id = 3");
+
+echo "3d. Invoice list v2: shipment facts only when tracking is shared\n";
+$r = call('/party/11/invoices');
+$byNo = []; foreach ($r['json']['data'] ?? [] as $x) $byNo[$x['invoice_no']] = $x;
+$a = $byNo['ZT-118'] ?? []; $b = $byNo['ZT-090'] ?? [];
+ok(($a['eta'] ?? '') === '2026-12-20' && ($a['vessel_name'] ?? '') === 'MSC ALINA' && ($a['pi_nos'] ?? null) === ['PI-977'] && array_key_exists('etd', $a) && array_key_exists('arrived_on', $a), 'ZT-118 (tracking shared): pi_nos, etd, eta, arrived_on, vessel', json_encode(array_intersect_key($a, array_flip(['pi_nos', 'etd', 'eta', 'arrived_on', 'vessel_name']))));
+ok(array_key_exists('eta', $b) && $b['eta'] === null && $b['vessel_name'] === null && $b['pi_nos'] === null && $b['etd'] === null && $b['arrived_on'] === null, 'ZT-090 (tracking not shared): all of them null');
 
 echo "4. Rates off\n";
 ok($set('invoice', 1, 11, true, false) === '', 'show_rates switched off for invoice 1');
@@ -310,6 +378,20 @@ $it = $r['json']['data']['items'] ?? [];
 ok($r['code'] === 200 && array_key_exists('total', $r['json']['data']) && $r['json']['data']['total'] === null && array_key_exists('rate', $it[0] ?? []) && $it[0]['rate'] === null && $it[0]['amount'] === null && $r['json']['data']['charges'] === null, '  no rate, amount, charges or total is sent');
 $r = call('/print/invoice/1', ['party' => 11]);
 ok($r['code'] === 200 && !str_contains($r['body'], '10,800') && !str_contains($r['body'], '6,750'), '  the print is the no-rate invoice');
+ok($set('proforma', 1, 11, true, false) === '', 'show_rates switched off for PI-977');
+$r = call('/party/11/proformas');
+$pf = $r['json']['data'][0] ?? [];
+$noMoney = $pf && $pf['total'] === null && !array_filter($pf['items'], fn($i) => $i['rate'] !== null || $i['amount'] !== null);
+ok($noMoney && !str_contains($r['body'], '"rate":7.5') && !str_contains($r['body'], '17375'), '  /proformas: no rate, amount or total anywhere');
+$r = call('/print/proforma/1', ['party' => 11]);
+ok($r['code'] === 409 && ($r['json']['error'] ?? '') === 'rates_hidden', '  /print/proforma: 409 rates_hidden');
+$r = call('/packing/1', ['party' => 11]);
+ok($r['code'] === 200 && !preg_match('/"(rate|amount|total)"/', $r['body']), '  /packing: no rate, amount or total');
+$r = call('/print/packing/1', ['party' => 11]);
+ok($r['code'] === 200 && !str_contains($r['body'], '6,750') && !str_contains($r['body'], '10,800') && !str_contains($r['body'], '14,250'), '  /print/packing: no amounts');
+$r = call('/party/11/invoices');
+$z = array_values(array_filter($r['json']['data'] ?? [], fn($x) => $x['invoice_no'] === 'ZT-118'))[0] ?? [];
+ok($z && $z['total'] === null && $z['show_rates'] === false, '  /invoices list: no total for ZT-118');
 
 echo "5. Nothing secret, anywhere\n";
 foreach (['freight_agreed', 'freight_provider', 'freight_quote', 'FQ-SECRET-9', '1234.56', 'pkr_credited', 'pkr_rate', '99999.99', '278.1234', 'COST-SECRET', '424242', 'secret cost',
