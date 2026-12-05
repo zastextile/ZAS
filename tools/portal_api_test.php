@@ -227,6 +227,10 @@ function call(string $route, array $q = [], array $o = []): array {
 $r = call('/health');
 ok($r['code'] === 200 && $r['json']['ok'] === true, 'a valid signed call: 200', $r['body']);
 ok(stripos($r['headers'], 'Cache-Control: private, no-store') !== false && stripos($r['headers'], 'nosniff') !== false && stripos($r['headers'], 'application/json') !== false, '  with no-store, nosniff and JSON headers');
+ok(stripos($r['headers'], 'Surrogate-Control: no-store') !== false && stripos($r['headers'], 'Vary: X-ZAS-Key, X-ZAS-Nonce, X-ZAS-Signature') !== false && stripos($r['headers'], 'Expires: 0') !== false,
+   '  and no cache in front of the app may keep it (Surrogate-Control, Vary on the nonce, Expires)');
+$r = call('/health', ['_' => 'cachebuster']);
+ok($r['code'] === 200, '  an extra query parameter (a cache-buster from the website) is accepted and signed like the rest');
 $r = call('/health', [], ['sig' => str_repeat('a', 64)]);
 ok($r['code'] === 401 && $r['json']['error'] === 'bad_signature', 'a bad signature: 401 bad_signature', $r['body']);
 $r = call('/health', [], ['secret' => bin2hex(random_bytes(32))]);
