@@ -43,7 +43,18 @@ function pa_log(int $code): void {
 }
 
 function pa_headers(): void {
-    header('Cache-Control: private, no-store');
+    /* NO CACHE MAY EVER KEEP AN ANSWER (5 Dec 2026: the website got an empty invoice list
+       while the page showed two invoices shared). A cache in front of the app — Varnish on
+       Cloudways, or one on the website's side — keys on the address only; the key, nonce and
+       signature travel in headers, so a stored answer would be served again stale, and
+       without any signature check. Every way of saying "do not store" is sent, and Vary on
+       the one-time nonce makes each request a different object even to a cache that ignores
+       the rest. */
+    header('Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+    header('Expires: 0');
+    header('Surrogate-Control: no-store');
+    header('Vary: X-ZAS-Key, X-ZAS-Nonce, X-ZAS-Signature');
     header('X-Content-Type-Options: nosniff');
     header('Referrer-Policy: no-referrer');
 }
@@ -530,7 +541,7 @@ try {
         $d = portal_document($id);
         require_once __DIR__ . '/includes/storage.php';
         pa_log(200);
-        header('Cache-Control: private, no-store');
+        pa_headers();
         exp_send_document($d);
         exit;
     }

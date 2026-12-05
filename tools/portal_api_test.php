@@ -188,6 +188,10 @@ function call(string $route, array $q = [], array $o = []): array {
 $r = call('/health');
 ok($r['code'] === 200 && $r['json']['ok'] === true, 'a valid signed call: 200', $r['body']);
 ok(stripos($r['headers'], 'Cache-Control: private, no-store') !== false && stripos($r['headers'], 'nosniff') !== false && stripos($r['headers'], 'application/json') !== false, '  with no-store, nosniff and JSON headers');
+ok(stripos($r['headers'], 'Surrogate-Control: no-store') !== false && stripos($r['headers'], 'Vary: X-ZAS-Key, X-ZAS-Nonce, X-ZAS-Signature') !== false && stripos($r['headers'], 'Expires: 0') !== false,
+   '  and no cache in front of the app may keep it (Surrogate-Control, Vary on the nonce, Expires)');
+$r = call('/health', ['_' => 'cachebuster']);
+ok($r['code'] === 200, '  an extra query parameter (a cache-buster from the website) is accepted and signed like the rest');
 $r = call('/health', [], ['sig' => str_repeat('a', 64)]);
 ok($r['code'] === 401 && $r['json']['error'] === 'bad_signature', 'a bad signature: 401 bad_signature', $r['body']);
 $r = call('/health', [], ['secret' => bin2hex(random_bytes(32))]);
@@ -302,6 +306,22 @@ $pfl = (int)$q("SELECT id FROM proforma_items WHERE proforma_id = 1")->fetchColu
 ok(str_contains(portal_save_override('proforma', $pfl, 'Nordic Duvet', '', 1, '2258'), 'cannot be more') && portal_save_override('proforma', $pfl, 'Nordic Duvet', '', 1, '2250') === '', 'a proforma line: 2,258 refused, 2,250 kept (ordered 2,257)');
 $r = call('/party/11/proformas');
 ok(($r['json']['data'][0]['items'][0]['qty'] ?? 0) == 2250 && ($r['json']['data'][0]['total'] ?? 0) == 16875, '  the proforma shows 2,250 and its total follows (16,875)');
+
+echo "3e. Party 18 case: two locked invoices, one with no invoice date, paging\n";
+$q("INSERT INTO inv_parties (id, code, name, party_type, is_active) VALUES (18, 'CUS-0009', 'ZAS TEXTILE', 'customer', 1)");
+$q("INSERT INTO shipments (id, invoice_no, invoice_date, buyer_name, currency, status, total_amount, total_qty, party_id, created_by) VALUES
+    (21, 'ZAS 5248', '2026-11-30', 'ZAS TEXTILE', 'USD', 'approved_locked', 1000, 10, 18, 1),
+    (22, 'ZAS/5246', NULL, 'Zas Textile (typed)', 'USD', 'approved_locked', 500, 5, NULL, 1)");
+ok($set('invoice', 21, 18, true) === '' && $set('invoice', 22, 18, true) === '', 'ZAS 5248 (linked) and ZAS/5246 (typed buyer name, no date) shared with party 18');
+$r = call('/party/18/invoices');
+$nos = array_column($r['json']['data'] ?? [], 'invoice_no');
+ok($r['code'] === 200 && $nos === ['ZAS 5248', 'ZAS/5246'] && $r['json']['total'] === 2, '/party/18/invoices returns both, the one with no date last; total 2', $r['body']);
+ok(array_key_exists('invoice_date', $r['json']['data'][1] ?? []) && $r['json']['data'][1]['invoice_date'] === null, '  no invoice date is sent as null');
+$r1 = call('/party/18/invoices', ['page' => 1, 'per_page' => 1]); $r2 = call('/party/18/invoices', ['page' => 2, 'per_page' => 1]); $r3 = call('/party/18/invoices', ['page' => 3, 'per_page' => 1]);
+ok(count($r1['json']['data']) === 1 && count($r2['json']['data']) === 1 && $r3['json']['data'] === [] && $r1['json']['total'] === 2 && $r3['json']['total'] === 2
+   && $r1['json']['data'][0]['invoice_no'] !== $r2['json']['data'][0]['invoice_no'], '  paging: one per page, page 3 empty, total always 2 (the full count)');
+$r = call('/party/18/invoices', ['page' => 0, 'per_page' => 0]);
+ok(count($r['json']['data']) === 1 && $r['json']['page'] === 1 && $r['json']['per_page'] === 1, '  page 0 / per_page 0 are read as 1, never as "nothing"');
 
 echo "4. Rates off\n";
 ok($set('invoice', 1, 11, true, false) === '', 'show_rates switched off for invoice 1');
