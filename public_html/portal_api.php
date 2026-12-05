@@ -220,8 +220,10 @@ function pa_product_codes(array $ids): array {
 
 function pa_invoice_head(array $s, array $share): array {
     $rates = (int)$share['show_rates'] === 1;
+    $qty = 0.0;
+    foreach (pa_items((int)$s['id']) as $i) $qty += (float)$i['qty'];      // portal quantities included
     return ['id' => (int)$s['id'], 'invoice_no' => $s['invoice_no'], 'invoice_date' => pa_date($s['invoice_date']), 'po_no' => $s['po_no'],
-            'currency' => $s['currency'], 'total' => $rates ? pa_invoice_total((int)$s['id']) : null, 'total_qty' => pa_num($s['total_qty'], 3),
+            'currency' => $s['currency'], 'total' => $rates ? pa_invoice_total((int)$s['id']) : null, 'total_qty' => round($qty, 3),
             'cartons' => pa_num($s['total_packages'], 0), 'logistics_status' => $s['logistics_status'] ?? null, 'show_rates' => $rates];
 }
 

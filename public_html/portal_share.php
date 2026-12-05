@@ -10,11 +10,12 @@
   Tabs: Proformas | Invoices & packing lists | Documents | Container tracking |
         Courier parcels | Statement | History
 
-  PORTAL NAMES AND PRICES. Under an invoice or proforma, "Portal names &
-  prices" lets staff give a line the name this buyer knows it by, and if
-  needed a different price, for the portal only. The invoice itself, its
-  print for staff and every report keep the app's own name and price —
-  nothing is written back. Quantity cannot be changed here.
+  PORTAL LINES. Under an invoice or proforma, "Portal lines" lets staff give a
+  line the name this buyer knows it by, a different price, and a quantity on
+  the SAFE SIDE only (the same or less than the real one, never more) — for
+  the portal only. The invoice itself, its print for staff and every report
+  keep the app's own; nothing is written back. The packing list keeps its
+  real cartons and pieces.
 
   Every change goes to the app's audit log (section "portal"). Access: admin,
   or the "Customer portal sharing" tick box in User Access (v = look,
@@ -80,10 +81,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if ($a === 'override') {
             $type = (string)$_POST['type'];
-            $ids = (array)($_POST['item_id'] ?? []); $names = (array)($_POST['pname'] ?? []); $rates = (array)($_POST['prate'] ?? []);
+            $ids = (array)($_POST['item_id'] ?? []); $names = (array)($_POST['pname'] ?? []); $rates = (array)($_POST['prate'] ?? []); $qtys = (array)($_POST['pqty'] ?? []);
             $errs = [];
-            foreach ($ids as $i => $iid) { $e = portal_save_override($type, (int)$iid, (string)($names[$i] ?? ''), (string)($rates[$i] ?? ''), $uid); if ($e !== '') $errs[] = $e; }
-            $errs ? $back('', implode(' ', array_unique($errs)), $anchor) : $back('Portal names and prices saved. The invoice itself is unchanged.', '', $anchor);
+            foreach ($ids as $i => $iid) { $e = portal_save_override($type, (int)$iid, (string)($names[$i] ?? ''), (string)($rates[$i] ?? ''), $uid, (string)($qtys[$i] ?? '')); if ($e !== '') $errs[] = $e; }
+            $errs ? $back('', implode(' ', array_unique($errs)), $anchor) : $back('Portal lines saved. The ' . ($type === 'invoice' ? 'invoice' : 'proforma') . ' itself is unchanged.', '', $anchor);
         }
         if ($a === 'event') {
             $cid = (int)$_POST['container_id'];
@@ -305,11 +306,11 @@ function ps_override_box(string $type, int $parentId, int $P, bool $canEdit, str
     if (!$lines) return '';
     $ov = portal_overrides($type, $parentId);
     $n = 0; foreach ($lines as $l) if (portal_override_for($ov, $l, 'product_name')) $n++;
-    $h = '<details class="ovr"' . ($n ? '' : '') . '><summary>Portal names &amp; prices' . ($n ? ' <b class="pill blue">' . $n . ' changed</b>' : '') . '</summary>'
-       . '<p class="muted" style="margin:6px 0 8px">Only the customer portal sees these. The ' . ($type === 'invoice' ? 'invoice' : 'proforma') . ' in this app, its print and every report keep their own names and prices. Quantity cannot be changed. Leave a box empty to use the app’s own.</p>'
+    $h = '<details class="ovr"><summary>Portal lines' . ($n ? ' <span class="pill blue">' . $n . ' changed</span>' : '') . '</summary>'
+       . '<p class="muted" style="margin:4px 0 6px">Only the customer portal sees these; the ' . ($type === 'invoice' ? 'invoice' : 'proforma') . ' in this app, its print and every report stay as they are. Portal qty: the same or less than the real qty, never more. Empty = the app’s own.</p>'
        . '<form method="post">' . csrf_field() . '<input type="hidden" name="action" value="override"><input type="hidden" name="type" value="' . $type . '">'
        . '<input type="hidden" name="party" value="' . $P . '"><input type="hidden" name="tab" value="' . e($GLOBALS['tab']) . '"><input type="hidden" name="anchor" value="' . e($anchor) . '">'
-       . '<div class="xwrap"><table class="xtable ovt"><thead><tr><th>Item in the app</th><th class="num">Qty</th><th class="num">Rate</th><th>Portal name</th><th class="num">Portal price</th></tr></thead><tbody>';
+       . '<div class="xwrap"><table class="xtable ovt"><thead><tr><th>Item in the app</th><th class="num">Qty</th><th class="num">Rate</th><th>Portal name</th><th class="num">Portal qty</th><th class="num">Portal price</th></tr></thead><tbody>';
     foreach ($lines as $l) {
         $o = portal_override_for($ov, $l, 'product_name');
         $h .= '<tr><td>' . e($l['product_name']) . ($type === 'invoice' && trim((string)$l['des_col']) !== '' ? '<div class="muted">' . e($l['des_col']) . '</div>' : '')
@@ -317,65 +318,100 @@ function ps_override_box(string $type, int $parentId, int $P, bool $canEdit, str
             . '<td class="num">' . e(rtrim(rtrim(number_format((float)$l['qty'], 3, '.', ','), '0'), '.')) . ' ' . e((string)$l['unit']) . '</td>'
             . '<td class="num">' . number_format((float)$l[$rateCol], 4) . '</td>'
             . '<td><input type="hidden" name="item_id[]" value="' . (int)$l['id'] . '"><input class="xin" name="pname[]" maxlength="255" value="' . e($o['portal_name'] ?? '') . '" placeholder="same as the app"' . ($canEdit ? '' : ' readonly') . '></td>'
-            . '<td class="num"><input class="xin num" name="prate[]" inputmode="decimal" value="' . e($o && $o['portal_rate'] !== null ? rtrim(rtrim((string)$o['portal_rate'], '0'), '.') : '') . '" placeholder="same"' . ($canEdit ? '' : ' readonly') . ' style="max-width:110px;margin-left:auto"></td></tr>';
+            . '<td class="num"><input class="xin num" name="pqty[]" inputmode="decimal" value="' . e($o && ($o['portal_qty'] ?? null) !== null ? rtrim(rtrim((string)$o['portal_qty'], '0'), '.') : '') . '" placeholder="same" title="The same or less than ' . e(rtrim(rtrim(number_format((float)$l['qty'], 3, '.', ''), '0'), '.')) . '" data-max="' . (float)$l['qty'] . '"' . ($canEdit ? '' : ' readonly') . '></td>'
+            . '<td class="num"><input class="xin num" name="prate[]" inputmode="decimal" value="' . e($o && $o['portal_rate'] !== null ? rtrim(rtrim((string)$o['portal_rate'], '0'), '.') : '') . '" placeholder="same"' . ($canEdit ? '' : ' readonly') . '></td></tr>';
     }
-    $h .= '</tbody></table></div>' . ($canEdit ? '<div style="margin-top:8px"><button class="xbtn sm">Save portal names &amp; prices</button></div>' : '') . '</form></details>';
+    $h .= '</tbody></table></div>' . ($canEdit ? '<div style="margin-top:6px"><button class="xbtn">Save portal lines</button></div>' : '') . '</form></details>';
     return $h;
 }
 
 page_header('Customer portal');
 flash();
-echo exp_page_css();
 ?>
 <style>
-.ptabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
-.ptab{padding:6px 12px;border-radius:18px;border:1px solid #cbd5e3;background:#f6f8fc;color:#33415c;font-size:12px;text-decoration:none;white-space:nowrap}
-.ptab.on{background:linear-gradient(100deg,#0ea8c9,#6d5bd0);color:#fff;font-weight:700;border-color:transparent}
-.swf{display:inline;margin:0}
-.sw{display:inline-flex;align-items:center;gap:6px;border:1px solid #cbd5e3;background:#f6f8fc;color:#5a6b82;border-radius:20px;padding:3px 10px 3px 4px;font:700 11.5px/1.4 inherit;cursor:pointer;white-space:nowrap}
-.sw i{width:26px;height:15px;border-radius:9px;background:#cbd5e3;position:relative;transition:background .15s}
-.sw i::after{content:'';position:absolute;top:2px;left:2px;width:11px;height:11px;border-radius:50%;background:#fff;transition:left .15s}
-.sw.on{background:rgba(22,163,74,.1);border-color:rgba(22,163,74,.35);color:#127a3f}
-.sw.on i{background:#16a34a}.sw.on i::after{left:13px}
-.sw[disabled]{opacity:.6;cursor:not-allowed}
-.pill{display:inline-block;padding:2px 8px;border-radius:12px;font-size:10.5px;font-weight:700;white-space:nowrap}
-.pill.grey{background:#eef1f6;color:#5a6b82}.pill.blue{background:rgba(47,127,224,.12);color:#2f7fe0}.pill.amber{background:rgba(217,119,6,.12);color:#9a5a06}.pill.green{background:rgba(22,163,74,.12);color:#127a3f}
-.muted{color:#8a97ab;font-size:11.5px}
-.ovr{margin:4px 0 2px}.ovr summary{cursor:pointer;font-size:11.5px;color:#2f7fe0;font-weight:700}
-.ovt .xin{margin-top:0;padding:6px 8px;font-size:12.5px}.xin.num{text-align:right}
-.cust{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
-.cust .xin{min-width:220px}
-.evlist{margin:4px 0 0;padding:0;list-style:none;font-size:11.5px;color:#33415c}
-.evlist li{padding:2px 0}.evlist li.hid{opacity:.45}
-.mini{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;align-items:end;margin-top:6px}
-.mini .xin{margin-top:2px;padding:6px 8px;font-size:12px}
-.mini label{font-size:10.5px;color:#5a6b82}
-@media(max-width:700px){.xtable{font-size:12px}.cust .xin{min-width:0;width:100%}}
+/* COMPACT, LIKE THE OTHER WORK SCREENS (owner, 5 Dec 2026: "simple … no big free space … like SAP Fiori and
+   Oracle Fusion"): hairline panels, 30px rows, normal weights, one accent. Scoped to .psh. */
+.psh{--pa:#0a6ed1;--pa-soft:#eaf3fd;--line:#dde2eb;--line2:#eef1f5;--t1:#1d2d3e;--t2:#556b82;--t3:#8396a8;font-size:12.5px;color:var(--t1)}
+.psh .phd{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 8px}
+.psh .phd h1{font-size:16px;font-weight:600;margin:0;color:var(--t1)}
+.psh .phd .lead{font-size:11.5px;color:var(--t3);margin:0}
+.psh .tb{display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin-bottom:8px}
+.psh .tb .lb{font-size:11px;color:var(--t2);margin-right:2px}
+.psh .xcard{background:#fff;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-bottom:8px;box-shadow:none}
+.psh .xcard h2{font-size:13px;font-weight:600;margin:0 0 6px;color:var(--t1)}
+.psh .xin{display:block;width:100%;height:28px;padding:3px 8px;border:1px solid #c5cdd6;border-radius:4px;background:#fff;color:var(--t1);font:inherit;font-size:12.5px;box-sizing:border-box;outline:none}
+.psh .xin:focus{border-color:var(--pa);box-shadow:0 0 0 1px var(--pa)}
+.psh .xin[readonly]{background:#f5f6f7;color:var(--t2)}
+.psh textarea.xin{height:auto}
+.psh .xin.num{text-align:right}
+.psh .xbtn{display:inline-flex;align-items:center;height:28px;padding:0 12px;border:1px solid var(--pa);border-radius:4px;background:var(--pa);color:#fff;font:inherit;font-size:12.5px;font-weight:500;cursor:pointer;text-decoration:none;white-space:nowrap}
+.psh .xbtn.sec{background:#fff;color:var(--pa);border-color:#b8c7d6}
+.psh .xbtn.sm{height:24px;padding:0 8px;font-size:11.5px}
+.psh .xbtn:hover{filter:brightness(.96)}
+.psh .xgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px 10px}
+.psh .xlabel{display:block;font-size:11px;color:var(--t2)}
+.psh .xlabel .xin{margin-top:2px}
+.psh .xspan2{grid-column:span 2}
+.psh .xwrap{overflow-x:auto}
+.psh .xtable{width:100%;border-collapse:collapse;font-size:12.5px}
+.psh .xtable th{height:28px;padding:0 8px;text-align:left;font-size:11px;font-weight:500;color:var(--t2);background:#f7f9fa;border-bottom:1px solid var(--line);white-space:nowrap}
+.psh .xtable td{height:30px;padding:3px 8px;border-bottom:1px solid var(--line2);vertical-align:middle}
+.psh .xtable tbody tr:hover td{background:#f7fafd}
+.psh .xtable .num{text-align:right;font-variant-numeric:tabular-nums}
+.psh .xtable b,.psh b{font-weight:600}
+.psh .xnote{padding:8px 10px;border:1px solid var(--line);border-left:3px solid var(--pa);border-radius:4px;background:#fff;font-size:12px;color:var(--t2)}
+.psh .facts{display:flex;flex-wrap:wrap;gap:0;background:#fff;border:1px solid var(--line);border-radius:6px;margin-bottom:8px}
+.psh .facts div{padding:5px 12px;border-right:1px solid var(--line2);font-size:11px;color:var(--t2);white-space:nowrap}
+.psh .facts div:last-child{border-right:0}
+.psh .facts b{display:inline;margin-left:5px;font-size:13px;font-weight:600;color:var(--t1)}
+.psh .ptabs{display:flex;gap:0;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:0 0 8px;background:#fff;border-radius:6px 6px 0 0;padding:0 4px}
+.psh .ptab{padding:7px 10px 6px;font-size:12.5px;color:var(--t2);text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.psh .ptab:hover{color:var(--t1)}
+.psh .ptab.on{color:var(--pa);border-bottom-color:var(--pa);font-weight:500}
+.psh .swf{display:inline;margin:0}
+.psh .sw{display:inline-flex;align-items:center;gap:5px;border:0;background:none;color:var(--t2);padding:0;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}
+.psh .sw i{width:24px;height:13px;border-radius:7px;background:#c5cdd6;position:relative;transition:background .15s;flex:none}
+.psh .sw i::after{content:'';position:absolute;top:2px;left:2px;width:9px;height:9px;border-radius:50%;background:#fff;transition:left .15s}
+.psh .sw.on{color:#107e3e}.psh .sw.on i{background:#107e3e}.psh .sw.on i::after{left:13px}
+.psh .sw[disabled]{opacity:.55;cursor:not-allowed}
+.psh .pill{display:inline-block;padding:0 6px;line-height:17px;border-radius:3px;font-size:10.5px;font-weight:500;white-space:nowrap}
+.psh .pill.grey{background:#eef1f5;color:var(--t2)}.psh .pill.blue{background:var(--pa-soft);color:var(--pa)}.psh .pill.amber{background:#fef3e6;color:#9a5a06}.psh .pill.green{background:#e8f5ec;color:#107e3e}
+.psh .muted{color:var(--t3);font-size:11px}
+.psh .ovr{margin:2px 0 0}.psh .ovr summary{cursor:pointer;font-size:11px;color:var(--pa)}
+.psh .ovt td{height:auto;padding:2px 6px}.psh .ovt .xin{height:24px;font-size:12px}
+.psh .ovt td:nth-child(5) .xin,.psh .ovt td:nth-child(6) .xin{width:86px;margin-left:auto}
+.psh .ovt .xin.over{border-color:#c92d4b;box-shadow:0 0 0 1px #c92d4b}
+.psh .evlist{margin:2px 0 0;padding:0;list-style:none;font-size:11.5px;color:var(--t2)}
+.psh .evlist li{padding:1px 0}.psh .evlist li.hid{opacity:.45}
+.psh .mini{display:grid;grid-template-columns:150px 140px minmax(120px,1fr) minmax(120px,1fr) auto auto;gap:4px 6px;align-items:end;margin-top:4px}
+.psh .mini .xin{height:26px;font-size:12px}
+.psh .mini label{font-size:10.5px;color:var(--t2)}
+.psh .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.psh .cust{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0}
+.psh .cust .xin{flex:1 1 260px;width:auto;margin:0}
+.psh .sep{border-top:1px solid var(--line2);padding:6px 0}
+@media(max-width:760px){.psh .mini{grid-template-columns:1fr 1fr}.psh .xspan2{grid-column:span 1}.psh .tb .xin{width:100%}}
 </style>
 
-<div class="topbar">
-  <div><h1>Customer portal</h1><p class="lead">What the ZAS website shows each customer. Only what is switched On is sent — nothing else, ever.</p></div>
-</div>
+<div class="zskin psh">
+<div class="phd"><h1>Customer portal</h1><p class="lead">What the ZAS website shows each customer — only what is switched on is sent.</p></div>
 
-<div class="xcard">
-  <form method="get" class="cust" id="custForm">
-    <label class="xlabel" style="flex:1 1 260px">Customer
-      <input class="xin" id="custQ" placeholder="Search name or code…" autocomplete="off">
-      <select class="xin" name="party" id="custSel" onchange="this.form.submit()">
-        <option value="">— pick a customer —</option>
-        <?php foreach ($customers as $c): ?>
-          <option value="<?= (int)$c['id'] ?>" <?= (int)$c['id'] === $P ? 'selected' : '' ?>><?= e($c['code']) ?> — <?= e($c['name']) ?><?= !empty($c['country']) ? ' · ' . e($c['country']) : '' ?></option>
-        <?php endforeach; ?>
-      </select>
-    </label>
-    <input type="hidden" name="tab" value="<?= e($tab) ?>">
-    <button class="xbtn sec">Open</button>
-  </form>
-  <?php if (!$canEdit): ?><p class="muted" style="margin:8px 0 0">You can look but not change: ask an admin for “Customer portal sharing” (update) in User Access.</p><?php endif; ?>
-</div>
+<form method="get" class="tb" id="custForm">
+  <span class="lb">Customer</span>
+  <input class="xin" id="custQ" placeholder="Search name or code" autocomplete="off" style="width:190px">
+  <select class="xin" name="party" id="custSel" onchange="this.form.submit()" style="width:auto;min-width:260px;flex:1 1 260px;max-width:460px">
+    <option value="">— pick a customer —</option>
+    <?php foreach ($customers as $c): ?>
+      <option value="<?= (int)$c['id'] ?>" <?= (int)$c['id'] === $P ? 'selected' : '' ?>><?= e($c['code']) ?> — <?= e($c['name']) ?><?= !empty($c['country']) ? ' · ' . e($c['country']) : '' ?></option>
+    <?php endforeach; ?>
+  </select>
+  <input type="hidden" name="tab" value="<?= e($tab) ?>">
+  <button class="xbtn sec">Open</button>
+  <?php if (!$canEdit): ?><span class="muted">View only — ask an admin for “Customer portal sharing” (update) in User Access.</span><?php endif; ?>
+</form>
 
 <?php if (!$P): ?>
-  <div class="xnote">Pick a customer to see what is shared with them. Customers come from <b>Parties</b> (type Customer or Both).</div>
+  <div class="xnote">Pick a customer to see what is shared with them. Customers come from Parties (type Customer or Both).</div>
 <?php else:
   /* what the website really receives: switched on AND still passing the rules */
   $cntOn = function (string $t) use ($P) { $n = 0; foreach (portal_shared_ids($t, $P) as $id) if (portal_entity_row($t, $id)) $n++; return $n; };
@@ -383,12 +419,12 @@ echo exp_page_css();
   $lf->execute([$P]); $lastFetch = $lf->fetchColumn();
   $pc = db()->prepare("SELECT COUNT(*) FROM portal_parcels WHERE party_id = ? AND is_shared = 1"); $pc->execute([$P]);
 ?>
-<div class="xkpi">
-  <div class="k"><div class="l">Proformas shared</div><div class="v"><?= $cntOn('proforma') ?></div></div>
-  <div class="k"><div class="l">Invoices shared</div><div class="v"><?= $cntOn('invoice') ?></div></div>
-  <div class="k"><div class="l">Documents shared</div><div class="v"><?= $cntOn('document') ?></div></div>
-  <div class="k"><div class="l">Parcels shared</div><div class="v"><?= (int)$pc->fetchColumn() ?></div></div>
-  <div class="k"><div class="l">Last website fetch</div><div class="v" style="font-size:13px"><?= $lastFetch ? e(date('d M Y H:i', strtotime((string)$lastFetch))) : 'never' ?></div></div>
+<div class="facts">
+  <div>Proformas<b><?= $cntOn('proforma') ?></b></div>
+  <div>Invoices<b><?= $cntOn('invoice') ?></b></div>
+  <div>Documents<b><?= $cntOn('document') ?></b></div>
+  <div>Parcels<b><?= (int)$pc->fetchColumn() ?></b></div>
+  <div>Last website fetch<b style="font-size:12px"><?= $lastFetch ? e(date('d M Y H:i', strtotime((string)$lastFetch))) : 'never' ?></b></div>
 </div>
 
 <div class="ptabs">
@@ -570,7 +606,7 @@ echo exp_page_css();
       <label class="xlabel">ETA<input class="xin" type="date" name="eta" value="<?= e($edit['eta'] ?? '') ?>"></label>
       <label class="xlabel">For invoice<select class="xin" name="shipment_id"><option value="">—</option><?php foreach ($invoices as $s): ?><option value="<?= (int)$s['id'] ?>" <?= (int)($edit['shipment_id'] ?? 0) === (int)$s['id'] ? 'selected' : '' ?>><?= e($s['invoice_no']) ?></option><?php endforeach; ?></select></label>
       <label class="xlabel">For proforma<select class="xin" name="proforma_id"><option value="">—</option><?php foreach ($pfsel as $pf): ?><option value="<?= (int)$pf['id'] ?>" <?= (int)($edit['proforma_id'] ?? 0) === (int)$pf['id'] ? 'selected' : '' ?>><?= e($pf['pi_no']) ?></option><?php endforeach; ?></select></label>
-      <?php if (!$edit): ?><label class="xlabel" style="display:flex;gap:6px;align-items:center;padding-top:18px"><input type="checkbox" name="share"> Share with the customer now</label><?php endif; ?>
+      <?php if (!$edit): ?><label class="xlabel" style="display:flex;gap:6px;align-items:center;align-self:end;height:28px"><input type="checkbox" name="share"> Share with the customer now</label><?php endif; ?>
     </div>
     <div style="margin-top:10px;display:flex;gap:8px"><button class="xbtn"><?= $edit ? 'Save parcel' : 'Add parcel' ?></button><?php if ($edit): ?><a class="xbtn sec" href="portal_share.php?party=<?= $P ?>&amp;tab=par">Cancel</a><?php endif; ?></div>
   </form>
@@ -672,6 +708,7 @@ echo exp_page_css();
 <?php endif; ?>
 
 <?php endif; /* a customer is picked */ ?>
+</div><?php /* closes .zskin .psh */ ?>
 
 <script>
 /* the customer search filters the list in the browser — nothing is asked of the server while typing */
@@ -685,5 +722,11 @@ echo exp_page_css();
   });
   q.addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); var o = s.querySelector('option:not([hidden]):not([value=""])'); if (o) { s.value = o.value; s.form.submit(); } } });
 })();
+/* portal qty: the same or less than the real one — marked red at once; the server refuses it anyway */
+document.addEventListener('input', function(e){
+  var t = e.target; if (!t || t.name !== 'pqty[]') return;
+  var v = parseFloat(String(t.value).replace(/,/g, '')), mx = parseFloat(t.getAttribute('data-max'));
+  t.classList.toggle('over', t.value.trim() !== '' && (!(v > 0) || v > mx + 1e-7));
+});
 </script>
 <?php page_footer(); ?>

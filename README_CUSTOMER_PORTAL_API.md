@@ -118,7 +118,12 @@ The **secret is the hex string itself**, used as the HMAC key bytes in UTF-8, ex
 - **Logging:** every call is logged in `portal_api_log` (kept 90 days).
 - **Time:** all times are ISO-8601 with an offset (factory time, `+05:00`).
 
-**Portal names and prices.** Staff may give an invoice or proforma line a portal-only name, and optionally a price, on the Customer portal page. The API (and `/print`) returns those instead of the app's own. The app's invoice is **never** changed, and quantities can never be changed. The **statement** always uses the real invoice amounts.
+**Portal lines (name, price, quantity).** On the Customer portal page, staff may give an invoice or proforma line a portal-only name, price and quantity:
+- The quantity stays on the **safe side**: more than 0, and the same as or **less than** the real quantity, never more. A higher value is refused.
+- `qty`, `amount`, `total` and `total_qty` in the API (and the `/print` pages) follow these portal values.
+- The app's invoice is **never** changed.
+- The **packing list** keeps its real cartons and pieces.
+- The **statement** always uses the real invoice amounts.
 
 **Line ids.**
 - Every invoice item, proforma line and packing line carries its database id as `line_id`, plus `product_code` from the Product Master (null if the line is not linked).

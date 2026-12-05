@@ -283,6 +283,26 @@ ok($r['code'] === 200 && str_contains($r['body'], 'Nordic Duvet Set (Single)'), 
 $r = call('/print/proforma/1', ['party' => 11]);
 ok($r['code'] === 200 && str_contains($r['body'], 'PI-977') && str_contains($r['body'], 'Nordic Duvet'), 'print: the proforma, with the portal name');
 
+echo "3b. Portal quantity — the same or less, never more\n";
+ok(str_contains(portal_save_override('invoice', 2, '', '', 1, '901'), 'cannot be more'), 'a portal qty above the real 900 is refused');
+ok(str_contains(portal_save_override('invoice', 2, '', '', 1, '0'), 'above 0') && str_contains(portal_save_override('invoice', 2, '', '', 1, 'abc'), 'above 0'), '  0 or not a number is refused');
+ok(portal_save_override('invoice', 2, '', '', 1, '880') === '', 'a portal qty of 880 (less than 900) is kept');
+$r = call('/invoice/1', ['party' => 11]);
+$it = $r['json']['data']['items'] ?? [];
+ok(($it[1]['qty'] ?? 0) == 880 && ($it[1]['amount'] ?? 0) == 6600 && ($it[1]['line_id'] ?? 0) === 2, '  line 2 shows 880 and its amount follows (880 × 7.50 = 6,600)', json_encode($it[1] ?? null));
+ok(($r['json']['data']['total'] ?? 0) == 17400 && ($r['json']['data']['total_qty'] ?? 0) == 2080, '  the invoice total and total qty follow (17,400 · 2,080)', json_encode([$r['json']['data']['total'] ?? null, $r['json']['data']['total_qty'] ?? null]));
+ok((float)$q("SELECT qty FROM shipment_items WHERE id = 2")->fetchColumn() == 900 && (float)$q("SELECT amount FROM shipment_items WHERE id = 2")->fetchColumn() == 6750, '  the invoice itself still says 900 and 6,750');
+$r = call('/packing/1', ['party' => 11]);
+ok(($r['json']['data']['totals']['qty'] ?? 0) == 2100, '  the packing list keeps the real pieces (2,100)');
+$r = call('/print/invoice/1', ['party' => 11]);
+ok($r['code'] === 200 && str_contains($r['body'], '6,600'), '  the printed invoice shows the portal amount');
+ok(portal_save_override('invoice', 2, '', '', 1, '900') === '' && (int)$q("SELECT COUNT(*) FROM portal_item_overrides WHERE item_id = 2 AND entity_type = 'invoice'")->fetchColumn() === 0, 'setting it back to the real 900 removes the portal line');
+ok(portal_save_override('invoice', 2, '', '', 1, '880') === '', '(880 again for the rest of the test)');
+$pfl = (int)$q("SELECT id FROM proforma_items WHERE proforma_id = 1")->fetchColumn();
+ok(str_contains(portal_save_override('proforma', $pfl, 'Nordic Duvet', '', 1, '2258'), 'cannot be more') && portal_save_override('proforma', $pfl, 'Nordic Duvet', '', 1, '2250') === '', 'a proforma line: 2,258 refused, 2,250 kept (ordered 2,257)');
+$r = call('/party/11/proformas');
+ok(($r['json']['data'][0]['items'][0]['qty'] ?? 0) == 2250 && ($r['json']['data'][0]['total'] ?? 0) == 16875, '  the proforma shows 2,250 and its total follows (16,875)');
+
 echo "4. Rates off\n";
 ok($set('invoice', 1, 11, true, false) === '', 'show_rates switched off for invoice 1');
 $r = call('/invoice/1', ['party' => 11]);

@@ -13,11 +13,13 @@
   existing shipment_logistics.last_event / last_location / tracking_updated_at
   (values only, as the Logistics screen would).
 
-  PORTAL-ONLY NAMES AND PRICES. A buyer often knows an item by another name.
-  portal_item_overrides keeps a portal name (and, if wanted, a portal price)
-  per invoice or proforma line. They are applied ONLY to what the portal sees
-  — the API and the portal render of the print pages — and are never written
-  back to shipment_items / proforma_items. Quantity cannot be changed.
+  PORTAL-ONLY NAMES, PRICES AND QUANTITIES. A buyer often knows an item by
+  another name. portal_item_overrides keeps a portal name (and, if wanted, a
+  portal price, and a portal quantity on the SAFE SIDE only: the same or less
+  than the real one, never more) per invoice or proforma line. They are applied
+  ONLY to what the portal sees — the API and the portal render of the print
+  pages — and are never written back to shipment_items / proforma_items. The
+  packing list keeps its real cartons and pieces.
 
   FAIL CLOSED. A row is shown only if a share row says so, for that customer,
   AND the record still passes the rules below at the moment it is read. A draft
@@ -25,7 +27,7 @@
   whatever the share row says.
 */
 
-const PORTAL_SCHEMA_VERSION = '1';
+const PORTAL_SCHEMA_VERSION = '2';
 const PORTAL_API_VERSION    = '1.0';
 const PORTAL_ENTITY_TYPES   = ['proforma', 'invoice', 'packing', 'document', 'tracking', 'statement'];
 const PORTAL_PARCEL_KINDS   = ['original_documents' => 'Original documents', 'samples' => 'Samples', 'lab_dips' => 'Lab dips',
@@ -141,11 +143,15 @@ function portal_build_schema(): void {
         orig_name VARCHAR(255) NULL,
         portal_name VARCHAR(255) NULL,
         portal_rate DECIMAL(16,4) NULL,
+        portal_qty DECIMAL(14,3) NULL,
         updated_by INT NULL,
         updated_at DATETIME NULL,
         UNIQUE KEY uniq_item (entity_type, item_id),
         INDEX idx_parent (entity_type, parent_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    /* v2 (owner, 5 Dec 2026): a portal quantity, the same or less than the real one */
+    $x("ALTER TABLE portal_item_overrides ADD COLUMN portal_qty DECIMAL(14,3) NULL AFTER portal_rate");
 
     try {
         db()->prepare("INSERT INTO portal_meta (k, v) VALUES ('schema_version', ?) ON DUPLICATE KEY UPDATE v = VALUES(v)")
@@ -425,6 +431,7 @@ function portal_apply_items(string $kind, int $parentId, array $items): array {
     if (!$ov) return $items;
     $rateCol = $kind === 'proforma' ? 'unit_price' : 'rate';
     if ($kind === 'packing') {
+        /* the packing list keeps its real cartons and pieces: only the name follows */
         foreach ($items as &$p) {
             $o = isset($p['invoice_item_id']) ? ($ov[(int)$p['invoice_item_id']] ?? null) : null;
             if ($o && trim((string)$o['portal_name']) !== '') $p['product_name'] = $o['portal_name'];
@@ -436,17 +443,24 @@ function portal_apply_items(string $kind, int $parentId, array $items): array {
         $o = portal_override_for($ov, $it, 'product_name');
         if (!$o) continue;
         if (trim((string)$o['portal_name']) !== '') $it['product_name'] = $o['portal_name'];
-        if ($o['portal_rate'] !== null && $o['portal_rate'] !== '') {
-            $it[$rateCol] = (float)$o['portal_rate'];
-            $it['amount'] = round((float)$it['qty'] * (float)$o['portal_rate'], 2);
+        $changed = false;
+        if ($o['portal_rate'] !== null && $o['portal_rate'] !== '') { $it[$rateCol] = (float)$o['portal_rate']; $changed = true; }
+        /* the safe side only: a portal quantity is never above the real one (checked again here, in case the line changed since) */
+        if (($o['portal_qty'] ?? null) !== null && $o['portal_qty'] !== '' && (float)$o['portal_qty'] > 0 && (float)$o['portal_qty'] <= (float)$it['qty']) {
+            $it['qty'] = (float)$o['portal_qty']; $changed = true;
         }
+        if ($changed) $it['amount'] = round((float)$it['qty'] * (float)$it[$rateCol], 2);
     }
     unset($it);
     return $items;
 }
 
-/** Save one line's portal name / price (empty = use the app's own). Never touches the line itself. */
-function portal_save_override(string $type, int $itemId, string $name, string $rate, int $userId): string {
+/**
+ * Save one line's portal name / price / quantity (empty = use the app's own).
+ * Never touches the line itself. The quantity may only stay on the safe side:
+ * more than 0 and never above the real quantity.
+ */
+function portal_save_override(string $type, int $itemId, string $name, string $rate, int $userId, string $qty = ''): string {
     if (!in_array($type, ['invoice', 'proforma'], true)) return 'Unknown type.';
     $tbl = $type === 'invoice' ? 'shipment_items' : 'proforma_items';
     $par = $type === 'invoice' ? 'shipment_id' : 'proforma_id';
@@ -456,27 +470,36 @@ function portal_save_override(string $type, int $itemId, string $name, string $r
     if (!$line) return 'Line not found.';
     $name = trim($name);
     $rate = trim(str_replace(',', '', $rate));
+    $qty  = trim(str_replace(',', '', $qty));
     if ($rate !== '' && (!is_numeric($rate) || (float)$rate < 0)) return 'The portal price must be a number.';
+    if ($qty !== '') {
+        if (!is_numeric($qty) || (float)$qty <= 0) return 'The portal quantity must be a number above 0.';
+        if ((float)$qty > (float)$line['qty'] + 0.0000001)
+            return 'Portal quantity for "' . $line['product_name'] . '" cannot be more than the real ' . rtrim(rtrim(number_format((float)$line['qty'], 3, '.', ''), '0'), '.') . ' — only the same or less.';
+        if (abs((float)$qty - (float)$line['qty']) < 0.0000001) $qty = '';      // the same as the real one: nothing to keep
+    }
     if (mb_strlen($name) > 255) return 'The portal name is too long.';
     $parentId = (int)$line[$par];
     $old = portal_overrides($type, $parentId)[$itemId] ?? null;
-    if ($name === '' && $rate === '') {
+    $was = $old ? ['name' => $old['portal_name'], 'rate' => $old['portal_rate'], 'qty' => $old['portal_qty'] ?? null] : 'none';
+    if ($name === '' && $rate === '' && $qty === '') {
         if ($old) {
             db()->prepare("DELETE FROM portal_item_overrides WHERE id = ?")->execute([(int)$old['id']]);
-            portal_audit($type === 'invoice' ? $parentId : null, 'override.' . $type, "line #$itemId", ['name' => $old['portal_name'], 'rate' => $old['portal_rate']], 'removed');
+            portal_audit($type === 'invoice' ? $parentId : null, 'override.' . $type, "line #$itemId", $was, 'removed');
         }
         return '';
     }
     /* nothing changed on this line: no write, no history line */
-    if ($old && (string)($old['portal_name'] ?? '') === $name
-        && (($old['portal_rate'] === null && $rate === '') || ($old['portal_rate'] !== null && $rate !== '' && abs((float)$old['portal_rate'] - (float)$rate) < 0.00005))) return '';
-    db()->prepare("INSERT INTO portal_item_overrides (entity_type, parent_id, item_id, line_no, orig_name, portal_name, portal_rate, updated_by, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, " . portal_sqlnow() . ")
-                   ON DUPLICATE KEY UPDATE parent_id = VALUES(parent_id), line_no = VALUES(line_no), orig_name = VALUES(orig_name),
-                          portal_name = VALUES(portal_name), portal_rate = VALUES(portal_rate), updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)")
-        ->execute([$type, $parentId, $itemId, $line['line_no'] ?? ($line['sort_order'] ?? null), $line['product_name'], $name !== '' ? $name : null, $rate !== '' ? $rate : null, $userId]);
-    portal_audit($type === 'invoice' ? $parentId : null, 'override.' . $type, "line #$itemId",
-        $old ? ['name' => $old['portal_name'], 'rate' => $old['portal_rate']] : 'none', ['name' => $name ?: null, 'rate' => $rate !== '' ? $rate : null]);
+    $same = fn($a, string $b) => ($a === null && $b === '') || ($a !== null && $b !== '' && abs((float)$a - (float)$b) < 0.00005);
+    if ($old && (string)($old['portal_name'] ?? '') === $name && $same($old['portal_rate'], $rate) && $same($old['portal_qty'] ?? null, $qty)) return '';
+    db()->prepare("INSERT INTO portal_item_overrides (entity_type, parent_id, item_id, line_no, orig_name, portal_name, portal_rate, portal_qty, updated_by, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, " . portal_sqlnow() . ")
+                   ON DUPLICATE KEY UPDATE parent_id = VALUES(parent_id), line_no = VALUES(line_no), orig_name = VALUES(orig_name), portal_name = VALUES(portal_name),
+                          portal_rate = VALUES(portal_rate), portal_qty = VALUES(portal_qty), updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)")
+        ->execute([$type, $parentId, $itemId, $line['line_no'] ?? ($line['sort_order'] ?? null), $line['product_name'], $name !== '' ? $name : null,
+                   $rate !== '' ? $rate : null, $qty !== '' ? $qty : null, $userId]);
+    portal_audit($type === 'invoice' ? $parentId : null, 'override.' . $type, "line #$itemId", $was,
+        ['name' => $name ?: null, 'rate' => $rate !== '' ? $rate : null, 'qty' => $qty !== '' ? $qty : null]);
     return '';
 }
 
