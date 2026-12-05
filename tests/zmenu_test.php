@@ -95,6 +95,7 @@ function page_opens(string $href): bool {
         'dashboard.php' => !$prod, 'shipment_form.php' => $office, 'shipments.php' => !$prod, 'packing_list.php' => !$prod,
         'm_pack.php' => !$prod, 'weight.php' => $pack, 'proforma.php' => $office && $cost('proforma'), 'import_excel.php' => $office,
         'shipment_board.php' => $office && ($zu('shiplog') || $zu('shippay') || $zu('shipcost')), 'exp_providers.php' => $office,
+        'portal_share.php' => $office && $zu('portal'),   // portal_share.php: not staff / production, then admin or the Customer portal tick box
         'imp_register.php' => $office && $zu('imp'), 'imp_new.php' => $office && $zu('imp', 'c'),
         'imp_efs_recon.php' => $office && $zu('impefs'), 'imp_opening.php' => $office && $zu('impefs'),
         'product_costing.php' => $office && $cost('view'), 'product_master.php' => $admin || $col, 'part_library.php' => $admin || $col, 'line_links.php' => $admin || $col,

@@ -53,6 +53,9 @@ function zu_modules(): array {
         ['g' => 'Sales & Export',    'k' => 'shippay',  'n' => 'Shipment Payments',     'a' => 'vcudr'],
         ['g' => 'Sales & Export',    'k' => 'shipcost', 'n' => 'Shipment Costs',        'a' => 'vcudr'],
         ['g' => 'Sales & Export',    'k' => 'shipdoc',  'n' => 'Shipment Documents',    'a' => 'vcud'],
+        /* What the B2B website may show each customer (portal_share.php). Nobody has it
+           until ticked; Admin always does. v = look, u = switch shares on/off and edit. */
+        ['g' => 'Sales & Export',    'k' => 'portal',   'n' => 'Customer portal sharing', 'a' => 'vu'],
         /* IMPORTS (includes/imports.php). Like the export rows above, nobody
            has these until they are ticked here; Admin always does. 'r' on
            payments and costs is Void — no posted money row is deleted. */

@@ -1,6 +1,8 @@
 <?php
 require_once __DIR__ . '/includes/bootstrap.php';
-require_login();
+require_once __DIR__ . '/includes/portal.php';   /* customer portal: drawn for portal_api.php only after its share check (owner, 5 Dec 2026) */
+$zasPortal = portal_render_ok('invoice', (int)($_GET['id'] ?? 0));
+if (!$zasPortal) require_login();
 
 $id = (int)($_GET['id'] ?? 0);
 
@@ -8,7 +10,7 @@ $stmt = db()->prepare("SELECT * FROM shipments WHERE id=?");
 $stmt->execute([$id]);
 $shipment = $stmt->fetch();
 
-if (!$shipment || !can_view_shipment($id)) {
+if (!$shipment || (!$zasPortal && !can_view_shipment($id))) {
     http_response_code(404);
     exit('Shipment not found or not assigned.');
 }
@@ -90,6 +92,7 @@ function rpt_party_boxes(array $shipment): void {
 $itemsStmt = db()->prepare("SELECT * FROM shipment_items WHERE shipment_id=? ORDER BY line_no,id");
 $itemsStmt->execute([$id]);
 $items = $itemsStmt->fetchAll();
+if ($zasPortal) $items = portal_apply_items('invoice', $id, $items);   // portal names / prices, for the portal only
 
 $showOptional = (int)($shipment['optional_column_enabled'] ?? 0) === 1;
 $optionalTitle = $showOptional ? trim((string)($shipment['optional_column_title'] ?? '')) : '';

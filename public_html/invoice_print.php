@@ -1,6 +1,8 @@
 <?php
 require_once __DIR__ . '/includes/bootstrap.php';
-require_login();
+require_once __DIR__ . '/includes/portal.php';   /* customer portal: drawn for portal_api.php only after its share check (owner, 5 Dec 2026) */
+$zasPortal = portal_render_ok('invoice', (int)($_GET['id'] ?? 0));
+if (!$zasPortal) require_login();
 
 $id = (int)($_GET['id'] ?? 0);
 
@@ -8,12 +10,12 @@ $stmt = db()->prepare("SELECT * FROM shipments WHERE id=?");
 $stmt->execute([$id]);
 $shipment = $stmt->fetch();
 
-if (!$shipment || !can_view_shipment($id)) {
+if (!$shipment || (!$zasPortal && !can_view_shipment($id))) {
     http_response_code(404);
     exit('Shipment not found or not assigned.');
 }
 
-if (is_staff()) {
+if (!$zasPortal && is_staff()) {
     http_response_code(403);
     exit('Staff cannot access print reports.');
 }
@@ -117,7 +119,7 @@ function rpt_info_grid(array $shipment): void {
 }
 ?>
 <?php
-if (!can_see_rates()) {
+if (!$zasPortal && !can_see_rates()) {
     http_response_code(403);
     exit('You do not have permission to print commercial invoice values.');
 }
@@ -125,6 +127,7 @@ if (!can_see_rates()) {
 $itemsStmt = db()->prepare("SELECT * FROM shipment_items WHERE shipment_id=? ORDER BY line_no,id");
 $itemsStmt->execute([$id]);
 $items = $itemsStmt->fetchAll();
+if ($zasPortal) $items = portal_apply_items('invoice', $id, $items);   // portal names / prices, for the portal only
 
 $chargesStmt = db()->prepare("SELECT * FROM shipment_charges WHERE shipment_id=? ORDER BY id");
 $chargesStmt->execute([$id]);

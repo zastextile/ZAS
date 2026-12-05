@@ -1,6 +1,8 @@
 <?php
 require_once __DIR__ . '/includes/bootstrap.php';
-require_login();
+require_once __DIR__ . '/includes/portal.php';   /* customer portal: drawn for portal_api.php only after its share check (owner, 5 Dec 2026) */
+$zasPortal = portal_render_ok('packing', (int)($_GET['id'] ?? 0));
+if (!$zasPortal) require_login();
 
 $id = (int)($_GET['id'] ?? 0);
 
@@ -8,12 +10,12 @@ $stmt = db()->prepare("SELECT * FROM shipments WHERE id=?");
 $stmt->execute([$id]);
 $shipment = $stmt->fetch();
 
-if (!$shipment || !can_view_shipment($id)) {
+if (!$shipment || (!$zasPortal && !can_view_shipment($id))) {
     http_response_code(404);
     exit('Shipment not found or not assigned.');
 }
 
-if (is_staff()) {
+if (!$zasPortal && is_staff()) {
     http_response_code(403);
     exit('Staff cannot access print reports.');
 }
@@ -138,6 +140,7 @@ function rpt_info_grid(array $shipment): void {
 $packsStmt = db()->prepare("SELECT * FROM packing_items WHERE shipment_id=? ORDER BY line_no,id");
 $packsStmt->execute([$id]);
 $packs = $packsStmt->fetchAll();
+if ($zasPortal) $packs = portal_apply_items('packing', $id, $packs);   // portal names, for the portal only
 
 $optionalTitle = trim((string)($shipment['optional_column_title'] ?? ''));
 $showOptional = false;

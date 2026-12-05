@@ -1,15 +1,20 @@
 <?php
 require_once __DIR__ . '/includes/bootstrap.php';
 require_once __DIR__ . '/includes/costing.php';
+require_once __DIR__ . '/includes/portal.php';   /* customer portal: drawn for portal_api.php only after its share check (owner, 5 Dec 2026) */
+$zasPortal = portal_render_ok('proforma', (int)($_GET['id'] ?? 0));
+if (!$zasPortal) {
 require_login();
 if (is_staff()) { http_response_code(403); exit('Not permitted.'); }
 require_costing('proforma');
+}
 costing_ensure_schema();
 
 $id=(int)($_GET['id'] ?? 0);
 $st=db()->prepare("SELECT * FROM proforma_invoices WHERE id=?"); $st->execute([$id]); $pf=$st->fetch();
 if(!$pf){ http_response_code(404); exit('Proforma not found.'); }
 $it=db()->prepare("SELECT * FROM proforma_items WHERE proforma_id=? ORDER BY sort_order,id"); $it->execute([$id]); $items=$it->fetchAll();
+if ($zasPortal) $items = portal_apply_items('proforma', $id, $items);   // portal names / prices, for the portal only
 $cur=$pf['currency'] ?: 'USD'; $total=0; foreach($items as $r) $total+=(float)$r['amount'];
 
 /* currency symbol for whatever's chosen on this proforma — falls back to

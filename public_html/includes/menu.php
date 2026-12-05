@@ -109,6 +109,8 @@ function zas_menu(): array {
                    each invoice line, the quantity taken from the packing. */
                 ['label' => 'Weight',            'href' => 'weight.php',        'show' => $packer],
                 ['label' => 'Proforma Invoices', 'href' => 'proforma.php',      'show' => $office && $cost('proforma')],
+                /* what the B2B website shows each customer (owner, 5 Dec 2026) */
+                ['label' => 'Customer portal',   'href' => 'portal_share.php',  'show' => $office && $zu('portal')],
                 ['label' => 'CSV Import',        'href' => 'import_excel.php',  'show' => $office],
                 /* The four per-shipment tabs are not listed here — they are
                    reached from the tab strip on the shipment, the same way
