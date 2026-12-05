@@ -405,10 +405,7 @@ try {
 
         if ($what === 'statement') {
             if (!portal_shared_for('statement', $P, $P)) pa_404();
-            $ids = array_merge(portal_shared_ids('invoice', $P));
-            $st = db()->prepare("SELECT id FROM shipments WHERE party_id = ? AND status = 'approved_locked'");
-            $st->execute([$P]);
-            $ids = array_values(array_unique(array_merge($ids, array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN)))));
+            $ids = portal_statement_invoice_ids($P);      // linked to the customer, or older ones shared with them
             $lines = [];
             foreach (pa_shipments($ids) as $s) {
                 $lines[] = ['date' => pa_date($s['invoice_date']), 'type' => 'invoice', 'invoice_no' => $s['invoice_no'], 'reference' => $s['invoice_no'],

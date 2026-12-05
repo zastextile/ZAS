@@ -221,9 +221,15 @@ Only events marked "visible to customer" are sent.
 Returns one shared parcel with all its visible events.
 
 ### `/party/{id}/statement`
-This route only works when the statement is shared. It returns lines per currency with a running balance:
+This route only works when the statement is shared. It returns lines per currency, oldest first, with a running balance:
 - invoices: the real total, on the debit side
 - non-void payments: on the credit side
+
+Which invoices are included:
+- every locked invoice linked to the customer (`shipments.party_id`);
+- **plus** every older locked invoice with no customer on it that staff have shared with this customer, whether shared as invoice, packing list or tracking.
+
+An unlinked invoice that is not shared, is shared with another customer, or was switched off is never included.
 
 No bank or PKR fields are included.
 ```json

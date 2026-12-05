@@ -81,7 +81,15 @@ $q("INSERT INTO shipments (id, invoice_no, invoice_date, buyer_name, currency, s
     (1, 'ZT-118', '2026-11-14', 'Nordic Home AB', 'USD', 'approved_locked', 14250.00, 2100, 105, 'PO-77', 11, 1, 1, 'Style'),
     (2, 'ZT-131', '2026-11-28', 'Nordic Home AB', 'USD', 'draft', 5000.00, 500, 20, NULL, 11, 1, 0, NULL),
     (3, 'ZT-120', '2026-11-20', 'Brit Linen Ltd', 'GBP', 'approved_locked', 7000.00, 900, 30, NULL, 12, 1, 0, NULL),
-    (4, 'ZT-090', '2025-06-01', 'Nordic Home', 'USD', 'approved_locked', 3000.00, 300, 10, NULL, NULL, 1, 0, NULL)");
+    (4, 'ZT-090', '2025-06-01', 'Nordic Home', 'USD', 'approved_locked', 3000.00, 300, 10, NULL, NULL, 1, 0, NULL),
+    (5, 'ZT-085', '2025-05-01', 'Nordic Home', 'USD', 'approved_locked', 2000.00, 200, 8, NULL, NULL, 1, 0, NULL),
+    (6, 'ZT-086', '2025-05-02', 'Nordic Home', 'USD', 'approved_locked', 4444.00, 400, 9, NULL, NULL, 1, 0, NULL),
+    (7, 'ZT-087', '2025-05-03', 'Brit Linen', 'USD', 'approved_locked', 8888.00, 800, 9, NULL, NULL, 1, 0, NULL),
+    (8, 'ZT-088', '2025-05-04', 'Nordic Home', 'USD', 'approved_locked', 6666.00, 600, 9, NULL, NULL, 1, 0, NULL)");
+/* older invoices with no customer on them: ZT-085 shared with Nordic as a packing list only, ZT-086 never shared,
+   ZT-087 shared with Brit, ZT-088 shared with Nordic and then switched off — each with a payment */
+$q("INSERT INTO shipment_payments (shipment_id, paid_on, amount, currency, reference, is_void) VALUES
+    (5, '2025-05-20', 500.00, 'USD', 'TT-085', 0), (6, '2025-05-21', 111.00, 'USD', 'TT-086', 0), (7, '2025-05-22', 888.00, 'USD', 'TT-087', 0), (8, '2025-05-23', 666.00, 'USD', 'TT-088', 0)");
 $q("INSERT INTO shipment_items (id, shipment_id, line_no, product_name, des_col, optional_value, qty, unit, rate, amount) VALUES
     (1, 1, 1, 'Duvet Cover Set', 'Single 135x200', 'NH-01', 1200, 'set', 6.25, 7500),
     (2, 1, 2, 'Duvet Cover Set', 'Double 200x200', 'NH-02', 900, 'set', 7.50, 6750),
@@ -133,6 +141,8 @@ ok($set('document', 6, 12, true) === '', 'Brit\'s BL is shared with Brit');
 ok($set('proforma', 1, 11, true) === '', 'a confirmed proforma in production can be shared');
 ok(str_contains($set('proforma', 2, 11, true), 'Draft') && str_contains($set('proforma', 3, 11, true), 'Not in production'), '  a draft, or one not in production, cannot');
 ok($set('statement', 11, 11, true) === '', 'the statement can be shared');
+ok($set('packing', 5, 11, true) === '' && $set('invoice', 7, 12, true) === '' && $set('invoice', 8, 11, true) === '' && $set('invoice', 8, 11, false) === '',
+   'older unlinked invoices: ZT-085 shared with Nordic (packing list only), ZT-087 with Brit, ZT-088 shared then switched off');
 ok($set('invoice', 4, 11, true) === '', 'an unlinked old invoice can be shared with the customer staff pick');
 /* someone forces share rows for things the rules forbid: the API must still refuse them */
 $q("INSERT INTO portal_shares (entity_type, entity_id, party_id, is_shared, show_rates, shared_at, updated_at) VALUES
@@ -243,8 +253,23 @@ ok(call('/parcel/1', ['party' => 11])['code'] === 200 && call('/parcel/2', ['par
 
 $r = call('/party/11/statement');
 $usd = $r['json']['data']['currencies']['USD'] ?? [];
-ok($r['code'] === 200 && ($usd['debit_total'] ?? 0) == 17250 && ($usd['credit_total'] ?? 0) == 5000 && ($usd['balance'] ?? 0) == 12250, 'statement: real invoice amounts, the non-void payment, balance 12,250', json_encode([$usd['debit_total'] ?? null, $usd['credit_total'] ?? null, $usd['balance'] ?? null]));
+ok($r['code'] === 200 && ($usd['debit_total'] ?? 0) == 19250 && ($usd['credit_total'] ?? 0) == 5500 && ($usd['balance'] ?? 0) == 13750,
+   'statement: real invoice amounts (14,250 + 3,000 + 2,000), the non-void payments (5,000 + 500), balance 13,750', json_encode([$usd['debit_total'] ?? null, $usd['credit_total'] ?? null, $usd['balance'] ?? null]));
+$inv = array_values(array_unique(array_column(array_filter($usd['lines'] ?? [], fn($l) => $l['type'] === 'invoice'), 'invoice_no')));
+sort($inv);
+ok($inv === ['ZT-085', 'ZT-090', 'ZT-118'], '  invoices: the linked one AND the older unlinked ones shared with Nordic (as invoice, or as packing list only)', json_encode($inv));
+$refs = array_column($usd['lines'] ?? [], 'reference');
+ok(in_array('TT-085', $refs, true) && !array_intersect(['TT-086', 'TT-087', 'TT-088', 'VOIDED'], $refs), '  the shared older invoice brings its payment; the others\' payments and the void one stay out');
+ok(!str_contains($r['body'], 'ZT-086') && !str_contains($r['body'], 'ZT-087') && !str_contains($r['body'], 'ZT-088'), '  never: the unshared one, the one shared with Brit, the one switched off');
+$bal = array_column($usd['lines'] ?? [], 'balance');
+ok($bal && end($bal) == 13750 && ($usd['lines'][0]['invoice_no'] ?? '') === 'ZT-085', '  oldest first, running balance ends at 13,750');
 ok(call('/party/12/statement')['code'] === 404, '  not shared for Brit: 404');
+ok($set('statement', 12, 12, true) === '', 'Brit\'s statement shared');
+$r = call('/party/12/statement');
+$b = $r['json']['data']['currencies'] ?? [];
+ok($r['code'] === 200 && ($b['GBP']['debit_total'] ?? 0) == 7000 && ($b['USD']['debit_total'] ?? 0) == 8888 && ($b['USD']['credit_total'] ?? 0) == 888 && !str_contains($r['body'], 'ZT-085') && !str_contains($r['body'], 'ZT-118'),
+   '  Brit: its linked GBP invoice and the older USD one shared with Brit — none of Nordic\'s', json_encode(array_map(fn($c) => [$c['debit_total'], $c['credit_total']], $b)));
+ok($set('statement', 12, 12, false) === '', '  (switched off again)');
 
 $r = call('/party/11/changes', ['since' => date('c', time() - 3600)]);
 ok($r['code'] === 200 && in_array('invoice', array_column($r['json']['data'], 'type'), true) && in_array('parcel', array_column($r['json']['data'], 'type'), true), 'changes since an hour ago lists invoices and parcels');

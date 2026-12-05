@@ -310,6 +310,25 @@ function portal_shared_ids(string $type, int $partyId): array {
 }
 
 /**
+ * The locked invoices that make up a customer's statement: those linked to
+ * the customer (shipments.party_id) AND older ones without a party that staff
+ * have shared with this customer — as invoice, packing list or tracking. An
+ * unlinked invoice shared with another customer, or with nobody, is never in.
+ */
+function portal_statement_invoice_ids(int $partyId): array {
+    $st = db()->prepare("SELECT s.id FROM shipments s
+                          WHERE s.status = 'approved_locked'
+                            AND (s.party_id = ?
+                                 OR EXISTS (SELECT 1 FROM portal_shares ps
+                                             WHERE ps.entity_id = s.id AND ps.entity_type IN ('invoice','packing','tracking')
+                                               AND ps.party_id = ? AND ps.is_shared = 1
+                                               AND (s.party_id IS NULL OR s.party_id = 0 OR s.party_id = ?)))
+                          ORDER BY s.invoice_date, s.id");
+    $st->execute([$partyId, $partyId, $partyId]);
+    return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+}
+
+/**
  * Turn a share on or off. Refuses (returns the reason) when the record breaks
  * a rule, or belongs to another customer. Every change goes to the audit log.
  */

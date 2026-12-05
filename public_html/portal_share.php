@@ -619,9 +619,13 @@ echo exp_page_css();
 <?php endif; ?>
 
 <?php if ($tab === 'stm'):
-  $ids = []; foreach ($invoices as $s) if (portal_block_reason('invoice', $s) === '' && ((int)($s['party_id'] ?? 0) === $P || (($S['invoice'][(int)$s['id']]['is_shared'] ?? 0) && (int)($S['invoice'][(int)$s['id']]['party_id'] ?? 0) === $P))) $ids[] = (int)$s['id'];
+  $ids = portal_statement_invoice_ids($P);           // the same rule as the website's statement
   $sum = [];
-  foreach ($invoices as $s) if (in_array((int)$s['id'], $ids, true)) { $c = strtoupper((string)($s['currency'] ?: 'USD')); $sum[$c]['d'] = ($sum[$c]['d'] ?? 0) + (float)$s['total_amount']; }
+  if ($ids) {
+      foreach (db()->query("SELECT currency, total_amount FROM shipments WHERE id IN (" . implode(',', $ids) . ")")->fetchAll(PDO::FETCH_ASSOC) as $s) {
+          $c = strtoupper((string)($s['currency'] ?: 'USD')); $sum[$c]['d'] = ($sum[$c]['d'] ?? 0) + (float)$s['total_amount'];
+      }
+  }
   if ($ids) {
       try {
           $st = db()->query("SELECT p.amount, COALESCE(NULLIF(p.currency, ''), s.currency) cur FROM shipment_payments p JOIN shipments s ON s.id = p.shipment_id WHERE p.is_void = 0 AND p.shipment_id IN (" . implode(',', $ids) . ")");
@@ -633,7 +637,7 @@ echo exp_page_css();
   <h2>Statement — <?= e($party['name']) ?></h2>
   <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
     <?= ps_switch('statement', $P, $S, $P, '', 'stm', $canEdit, (($S['statement'][$P]['is_shared'] ?? 0) ? 'Statement shared' : 'Statement not shared')) ?>
-    <span class="muted">Locked invoices of this customer (debit) and their payments (credit), per currency, with a running balance. No bank or PKR details.</span>
+    <span class="muted">Locked invoices of this customer — and older unlinked ones shared with them — (debit) and their payments (credit), per currency, with a running balance. No bank or PKR details.</span>
   </div>
   <?php if (!$sum): ?><div class="xnote">No locked invoices yet.</div><?php else: ?>
   <div class="xwrap"><table class="xtable"><thead><tr><th>Currency</th><th class="num">Invoiced</th><th class="num">Received</th><th class="num">Balance</th></tr></thead><tbody>
