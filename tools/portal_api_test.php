@@ -371,6 +371,22 @@ $a = $byNo['ZT-118'] ?? []; $b = $byNo['ZT-090'] ?? [];
 ok(($a['eta'] ?? '') === '2026-12-20' && ($a['vessel_name'] ?? '') === 'MSC ALINA' && ($a['pi_nos'] ?? null) === ['PI-977'] && array_key_exists('etd', $a) && array_key_exists('arrived_on', $a), 'ZT-118 (tracking shared): pi_nos, etd, eta, arrived_on, vessel', json_encode(array_intersect_key($a, array_flip(['pi_nos', 'etd', 'eta', 'arrived_on', 'vessel_name']))));
 ok(array_key_exists('eta', $b) && $b['eta'] === null && $b['vessel_name'] === null && $b['pi_nos'] === null && $b['etd'] === null && $b['arrived_on'] === null, 'ZT-090 (tracking not shared): all of them null');
 
+echo "3e. Party 18 case: two locked invoices, one with no invoice date, paging\n";
+$q("INSERT INTO inv_parties (id, code, name, party_type, is_active) VALUES (18, 'CUS-0009', 'ZAS TEXTILE', 'customer', 1)");
+$q("INSERT INTO shipments (id, invoice_no, invoice_date, buyer_name, currency, status, total_amount, total_qty, party_id, created_by) VALUES
+    (21, 'ZAS 5248', '2026-11-30', 'ZAS TEXTILE', 'USD', 'approved_locked', 1000, 10, 18, 1),
+    (22, 'ZAS/5246', NULL, 'Zas Textile (typed)', 'USD', 'approved_locked', 500, 5, NULL, 1)");
+ok($set('invoice', 21, 18, true) === '' && $set('invoice', 22, 18, true) === '', 'ZAS 5248 (linked) and ZAS/5246 (typed buyer name, no date) shared with party 18');
+$r = call('/party/18/invoices');
+$nos = array_column($r['json']['data'] ?? [], 'invoice_no');
+ok($r['code'] === 200 && $nos === ['ZAS 5248', 'ZAS/5246'] && $r['json']['total'] === 2, '/party/18/invoices returns both, the one with no date last; total 2', $r['body']);
+ok(array_key_exists('invoice_date', $r['json']['data'][1] ?? []) && $r['json']['data'][1]['invoice_date'] === null, '  no invoice date is sent as null');
+$r1 = call('/party/18/invoices', ['page' => 1, 'per_page' => 1]); $r2 = call('/party/18/invoices', ['page' => 2, 'per_page' => 1]); $r3 = call('/party/18/invoices', ['page' => 3, 'per_page' => 1]);
+ok(count($r1['json']['data']) === 1 && count($r2['json']['data']) === 1 && $r3['json']['data'] === [] && $r1['json']['total'] === 2 && $r3['json']['total'] === 2
+   && $r1['json']['data'][0]['invoice_no'] !== $r2['json']['data'][0]['invoice_no'], '  paging: one per page, page 3 empty, total always 2 (the full count)');
+$r = call('/party/18/invoices', ['page' => 0, 'per_page' => 0]);
+ok(count($r['json']['data']) === 1 && $r['json']['page'] === 1 && $r['json']['per_page'] === 1, '  page 0 / per_page 0 are read as 1, never as "nothing"');
+
 echo "4. Rates off\n";
 ok($set('invoice', 1, 11, true, false) === '', 'show_rates switched off for invoice 1');
 $r = call('/invoice/1', ['party' => 11]);
